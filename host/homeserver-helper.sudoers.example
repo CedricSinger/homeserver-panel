@@ -1,0 +1,4 @@
+# Erlaubt dem Panel (läuft per SSH als DEINBENUTZER) nur die festen Befehle
+# des Helpers ohne Passwort. Alles andere mit sudo fragt weiter nach.
+# Installation: sed "s/DEINBENUTZER/$USER/" homeserver-helper.sudoers.example | sudo tee /etc/sudoers.d/homeserver-helper
+DEINBENUTZER ALL=(root) NOPASSWD: /usr/local/sbin/homeserver-helper

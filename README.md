@@ -1,0 +1,167 @@
+# Homeserver-Panel
+
+Ein schlankes Web-Panel für einen kleinen Homeserver (z. B. Raspberry Pi) mit Docker Compose. Es bündelt Dienste, Backups, Pi-hole, Systemzustand und ein Terminal an einer Stelle. Am Handy lässt es sich als App installieren (PWA), am PC läuft es als normale Webseite.
+
+*A lightweight self-hosted dashboard for a Docker Compose home server: services and updates, restic backups, Pi-hole (v6) block lists and per-device filtering, system status, web terminal, ntfy alerts. Installable as a PWA. The UI is in German.*
+
+| Übersicht (Desktop) | Pi-hole | Handy |
+|---|---|---|
+| ![Übersicht](docs/desktop-uebersicht.png) | ![Pi-hole](docs/desktop-pihole.png) | ![Handy](docs/mobil-uebersicht.png) |
+
+## Funktionen
+
+- **Übersicht:** Ampel für alles, Kacheln für Dienste, Backup, NAS, Pi-hole und Tailscale, Auslastung des Servers, Hinweise und Schnellzugriff
+- **Dienste:** alle Container des Compose-Projekts mit Status, Logs und Neustart. Nächtliche Prüfung auf neue Images, Updates per Knopfdruck. Vor Updates von Nextcloud/MariaDB wird automatisch ein Datenbank-Dump gezogen.
+- **Backups:** Status des restic-Backups, Verlauf der letzten 14 Tage, Snapshots, Backup jetzt starten, Protokoll, Anleitung zum Wiederherstellen und optional der Status einer Kopie auf einem Windows-PC
+- **Pi-hole (v6):** Statistik, Filter pro Gerät an/aus (über Pi-hole-Gruppen), abonnierte Listen mit Änderungen seit dem letzten Update, empfohlene Listen mit einem Klick, zuletzt blockierte Domains mit „Erlauben“, Filter kurz pausieren
+- **System:** Temperatur, Stromversorgung, Betriebssystem-Updates, NAS-Speicher, Tailscale-Geräte, Neustart/Herunterfahren
+- **Terminal** im Browser (xterm.js über SSH), mit Zusatztasten fürs Handy
+- **Benachrichtigungen** per [ntfy](https://ntfy.sh) bei neuen Problemen und deren Behebung
+
+## Wie es funktioniert
+
+```
+Browser ──HTTPS──▶ Reverse Proxy (z. B. Caddy) ──▶ Panel-Container (FastAPI)
+                                                     ├── Docker-Socket       → Container, Logs, Updates
+                                                     ├── Pi-hole v6 REST-API → Listen, Gruppen, Statistik
+                                                     ├── /var/lib/homeserver → Backup-Status (nur lesend)
+                                                     └── SSH zum Host        → homeserver-helper (feste Befehle), Terminal
+```
+
+- Für Aktionen auf dem Host ruft das Panel ausschließlich `/usr/local/sbin/homeserver-helper` mit festen Befehlen über `sudo` auf. Die sudo-Regel erlaubt nur diesen Helper ohne Passwort.
+- Das Backup (`backup/backup.sh`) läuft unabhängig vom Panel als systemd-Timer und schreibt eine Statusdatei, die das Panel anzeigt.
+
+## Sicherheit
+
+Das Panel kann Container steuern und per SSH Befehle auf dem Host ausführen. **Es ist so mächtig wie dein eigener Zugang.** Deshalb:
+
+- Betreib es **nur im eigenen Netz bzw. über ein VPN** (z. B. Tailscale), nie offen im Internet.
+- Es gibt einen Login mit einem Passwort (`PANEL_PASSWORD`), einer Sperre nach Fehlversuchen und einer Sitzung, die 30 Tage gilt (HttpOnly, SameSite=strict).
+- `panel/data/` enthält den privaten SSH-Schlüssel des Panels: nicht ins Git-Repo, nicht teilen.
+
+## Voraussetzungen
+
+- Linux-Host mit Docker und Docker Compose (getestet mit Raspberry Pi OS / Debian 13 auf einem Raspberry Pi 4)
+- ein Reverse Proxy mit HTTPS (die PWA und der Service Worker brauchen HTTPS)
+- `jq`, `sqlite3`, `rsync`, `restic` auf dem Host (für Helper und Backup)
+- optional: Pi-hole v6 im selben Compose-Projekt, Tailscale, eine per CIFS/NFS eingebundene Netzwerkfreigabe für die Backups
+
+Das Backup-Skript ist auf einen Stack mit **Nextcloud (MariaDB)** und **Vaultwarden** zugeschnitten. Für andere Dienste musst du die Schritte 4 bis 6 in `backup/backup.sh` anpassen.
+
+## Installation
+
+Im Folgenden ist `~/docker` der Ordner mit deiner `docker-compose.yml`. Pass Pfade und Namen an dein System an.
+
+**1. Panel in den Compose-Ordner kopieren**
+```bash
+git clone https://github.com/CedricSinger/homeserver-panel.git ~/homeserver-panel
+cp -r ~/homeserver-panel/panel ~/docker/
+echo "panel/data/" >> ~/docker/.gitignore
+```
+
+**2. Helper und sudo-Regel installieren**
+```bash
+cd ~/homeserver-panel
+sudo apt install -y jq sqlite3 rsync restic
+sudo install -o root -g root -m 0755 host/homeserver-helper /usr/local/sbin/homeserver-helper
+sed "s/DEINBENUTZER/$USER/" host/homeserver-helper.sudoers.example | sudo tee /etc/sudoers.d/homeserver-helper >/dev/null
+sudo chmod 0440 /etc/sudoers.d/homeserver-helper && sudo visudo -cf /etc/sudoers.d/homeserver-helper
+sudo homeserver-helper status
+```
+Liegt deine Netzwerkfreigabe nicht unter `/mnt/nas`, leg `/etc/homeserver/helper.conf` mit `NAS_MOUNT="/dein/pfad"` an.
+
+**3. Backup einrichten** (optional, aber empfohlen)
+```bash
+sudo mkdir -p /etc/homeserver /root/.config/restic
+sudo cp backup/backup.conf.example /etc/homeserver/backup.conf   # danach anpassen
+sudo install -o root -g root -m 0755 backup/backup.sh /usr/local/sbin/homeserver-backup
+sudo cp backup/homeserver-backup.service backup/homeserver-backup.timer /etc/systemd/system/
+sudo sh -c 'umask 077; openssl rand -base64 32 > /root/.config/restic/password'
+sudo cat /root/.config/restic/password     # in einem Passwortmanager sichern!
+sudo systemctl daemon-reload && sudo systemctl start homeserver-backup
+```
+Ohne das restic-Passwort lassen sich die Backups nicht wiederherstellen. Läuft der erste Lauf durch (`journalctl -u homeserver-backup`), schaltest du den Timer ein: `sudo systemctl enable --now homeserver-backup.timer`.
+
+**4. Einstellungen in `~/docker/.env`**
+
+Siehe `.env.example`. Mindestens:
+```bash
+echo "PANEL_PASSWORD=$(openssl rand -base64 18)" >> ~/docker/.env
+echo "PANEL_SECRET=$(openssl rand -hex 32)" >> ~/docker/.env
+echo "HOMESERVER_DIR=$HOME/docker" >> ~/docker/.env
+echo "HOST_USER=$USER" >> ~/docker/.env
+```
+
+**5. Dienst in `docker-compose.yml` eintragen**
+
+Den Block aus `docker-compose.example.yml` unter `services:` einfügen. Wichtig: Der Compose-Ordner muss im Container **unter demselben Pfad** eingebunden sein wie auf dem Host, sonst stimmen relative Pfade bei Updates nicht.
+
+**6. Reverse Proxy**, z. B. Caddy:
+```
+panel.example.com {
+    reverse_proxy panel:8000
+}
+```
+
+**7. Starten und SSH-Zugang erlauben**
+```bash
+cd ~/docker && sudo docker compose up -d --build panel
+cat ~/docker/panel/data/ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+```
+
+Dann `https://panel.example.com` öffnen und mit `PANEL_PASSWORD` anmelden. Am Handy: Browser-Menü → „App installieren“ / „Zum Startbildschirm hinzufügen“.
+
+## Einstellungen (`panel/data/config.json`)
+
+Wird beim ersten Start angelegt und regelmäßig neu eingelesen:
+
+```json
+{
+  "links": [
+    {"name": "Nextcloud", "url": "https://cloud.example.com"},
+    {"name": "Pi-hole", "url": "https://pihole.example.com/admin/"}
+  ],
+  "service_names": {"nextcloud": "Nextcloud", "pihole": "Pi-hole"},
+  "nas_name": "NAS",
+  "nas_note": "",
+  "offsite_backup": false,
+  "alerts": {"disk_percent": 90, "temp_c": 75, "backup_max_age_h": 36, "pc_copy_max_age_h": 72},
+  "update_check_hour": 4
+}
+```
+
+## Pi-hole nur für bestimmte Geräte
+
+Pi-hole filtert nur Geräte, die es als DNS nutzen. Mit Tailscale lässt sich das elegant auf die eigenen Geräte beschränken: In der Admin-Konsole unter DNS die Tailscale-IP des Servers als **globalen Nameserver** eintragen und „Override DNS servers“ einschalten. Alle anderen Geräte im Haus nutzen weiter den Router. Im Panel lässt sich der Filter dann pro Gerät an- und ausschalten. Das Panel legt dafür in Pi-hole die Gruppe `ungefiltert` an.
+
+## Kopie auf einen Windows-PC
+
+`pc/homeserver-pc-kopie.ps1` kopiert das restic-Repository von der Netzwerkfreigabe auf einen Windows-PC. Es liest nur und löscht nie etwas, die Kopie bleibt verschlüsselt. Empfohlen ist ein Benutzer auf dem NAS, der nur lesen darf.
+
+```powershell
+cmdkey /add:NAS-IP /user:nur-lesen-benutzer /pass
+powershell -NoProfile -ExecutionPolicy Bypass -File .\homeserver-pc-kopie.ps1 -Install `
+  -Target "F:\Homeserver-Backup" -Source "\\NAS-IP\freigabe\backups\restic" `
+  -PanelUrl "https://panel.example.com" -Token "<PC_REPORT_TOKEN>"
+Start-ScheduledTask -TaskName "Homeserver-Kopie"
+```
+
+Damit das Panel den Status anzeigt, muss `PC_REPORT_TOKEN` in `.env` gesetzt sein.
+
+## Aktualisieren
+
+```bash
+cd ~/homeserver-panel && git pull
+cp -r panel/app panel/static panel/Dockerfile panel/requirements.txt ~/docker/panel/
+cd ~/docker && sudo docker compose up -d --build panel
+```
+
+## Fehlersuche
+
+- `sudo docker logs panel` zeigt Startmeldungen und den öffentlichen SSH-Schlüssel.
+- „Host nicht per SSH erreichbar“: Ist der Schlüssel in `~/.ssh/authorized_keys`? Stimmt `HOST_USER`? Blockiert eine Firewall Verbindungen aus Docker-Netzen?
+- „Pi-hole-Schnittstelle nicht erreichbar“: Stimmt `PIHOLE_PASSWORD`, und heißt der Dienst `pihole`? Sonst `PIHOLE_URL` setzen. Die API-Dokumentation steht auf deinem Pi-hole unter `/api/docs`.
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE).

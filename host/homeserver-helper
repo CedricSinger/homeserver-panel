@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# =====================================================================
+#  homeserver-helper – feste Host-Befehle für das Homeserver-Panel
+#  Gehört root, liegt unter /usr/local/sbin/ und wird vom Panel per
+#  "sudo -n /usr/local/sbin/homeserver-helper <befehl>" aufgerufen.
+#  Es gibt bewusst nur feste Befehle ohne freie Argumente.
+# =====================================================================
+set -uo pipefail
+export LC_ALL=C
+
+NAS_MOUNT="/mnt/nas"
+# shellcheck source=/dev/null
+[[ -f /etc/homeserver/helper.conf ]] && source /etc/homeserver/helper.conf
+
+json_status() {
+  local uptime temp throttled os kernel backup_active timer_next
+  uptime=$(cut -d' ' -f1 /proc/uptime)
+  temp=$(awk '{printf "%.1f", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo null)
+  throttled=$(vcgencmd get_throttled 2>/dev/null | cut -d= -f2 || true)
+  os=$(. /etc/os-release && echo "$PRETTY_NAME")
+  kernel=$(uname -r)
+  backup_active=$(systemctl is-active homeserver-backup.service 2>/dev/null || true)
+  timer_next=$(systemctl show homeserver-backup.timer -p NextElapseUSecRealtime --value 2>/dev/null || true)
+
+  local nas_mounted=false nas_size=0 nas_used=0 nas_avail=0
+  if timeout 10 ls "$NAS_MOUNT/" >/dev/null 2>&1 && findmnt -t cifs "$NAS_MOUNT" >/dev/null 2>&1; then
+    nas_mounted=true
+    read -r nas_size nas_used nas_avail < <(df -B1 --output=size,used,avail "$NAS_MOUNT" | tail -1)
+  fi
+
+  jq -n \
+    --arg uptime "$uptime" --arg temp "$temp" --arg throttled "$throttled" \
+    --arg os "$os" --arg kernel "$kernel" \
+    --arg backup_active "$backup_active" --arg timer_next "$timer_next" \
+    --argjson nas_mounted "$nas_mounted" \
+    --argjson nas_size "${nas_size:-0}" --argjson nas_used "${nas_used:-0}" --argjson nas_avail "${nas_avail:-0}" \
+    '{uptime_s: ($uptime|tonumber), temp_c: (if $temp == "null" then null else ($temp|tonumber) end),
+      throttled: $throttled, os: $os, kernel: $kernel,
+      backup: {active: $backup_active, next: $timer_next},
+      nas: {mounted: $nas_mounted, size: $nas_size, used: $nas_used, avail: $nas_avail}}'
+}
+
+apt_status() {
+  local list upgradable security checked
+  list=$(apt list --upgradable 2>/dev/null | grep 'upgradable from' || true)
+  upgradable=$(printf '%s' "$list" | grep -c . || true)
+  security=$(printf '%s' "$list" | grep -c -- '-security' || true)
+  checked=$(stat -c %Y /var/lib/apt/lists 2>/dev/null || echo 0)
+  jq -n --argjson u "${upgradable:-0}" --argjson s "${security:-0}" --argjson c "$checked" \
+    --arg packages "$(printf '%s' "$list" | cut -d/ -f1 | head -40 | paste -sd, -)" \
+    '{upgradable: $u, security: $s, lists_updated: $c, packages: ($packages | split(",") | map(select(. != "")))}'
+}
+
+case "${1:-}" in
+  status)          json_status ;;
+  apt-status)      apt_status ;;
+  apt-update)      apt-get update ;;
+  apt-upgrade)     DEBIAN_FRONTEND=noninteractive apt-get -y \
+                     -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade ;;
+  backup-start)    systemctl start --no-block homeserver-backup.service ;;
+  backup-log)      journalctl -u homeserver-backup.service -n 120 --no-pager -o short-iso ;;
+  tailscale)       tailscale status --json ;;
+  reboot)          systemctl reboot ;;
+  poweroff)        systemctl poweroff ;;
+  *) echo "Unbekannter Befehl. Erlaubt: status apt-status apt-update apt-upgrade backup-start backup-log tailscale reboot poweroff" >&2; exit 2 ;;
+esac

@@ -1,0 +1,6 @@
+# /etc/homeserver/backup.conf – eigene Werte für backup.sh
+# Nur eintragen, was vom Standard abweicht.
+DOCKER_DIR="/home/DEINBENUTZER/docker"
+NAS_MOUNT="/mnt/nas"
+# NTFY_URL="https://ntfy.sh/dein-geheimes-thema"
+# INCLUDE_NEXTCLOUD_DATA=0

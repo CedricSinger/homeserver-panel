@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E1116">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Homeserver</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app">
+  <aside class="sidebar" aria-label="Navigation">
+    <div class="brand"><span class="brand-mark">H</span><span>Homeserver</span></div>
+    <nav class="side-nav" id="side-nav"></nav>
+    <button class="side-logout" id="logout" type="button">Abmelden</button>
+  </aside>
+  <main id="view" tabindex="-1"></main>
+  <nav class="bottom-nav" id="bottom-nav" aria-label="Navigation"></nav>
+</div>
+
+<div id="login" class="login" hidden>
+  <form id="login-form" class="login-card">
+    <span class="brand-mark big">H</span>
+    <h1>Homeserver</h1>
+    <label for="login-pw">Passwort</label>
+    <input id="login-pw" type="password" autocomplete="current-password" required>
+    <p id="login-error" class="form-error" role="alert"></p>
+    <button class="btn primary block" type="submit">Anmelden</button>
+  </form>
+</div>
+
+<div id="modal" class="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-head">
+      <h2 id="modal-title"></h2>
+      <button class="icon-btn" id="modal-close" type="button" aria-label="Schließen">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div id="modal-body" class="modal-body"></div>
+    <div id="modal-actions" class="modal-actions"></div>
+  </div>
+</div>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>

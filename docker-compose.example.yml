@@ -1,0 +1,25 @@
+# Diesen Block in deine docker-compose.yml unter "services:" einfügen.
+# Die Variablen kommen aus der .env im selben Ordner (siehe .env.example).
+services:
+  panel:
+    container_name: panel
+    build: ./panel
+    restart: unless-stopped
+    environment:
+      TZ: "Europe/Berlin"
+      PANEL_PASSWORD: "${PANEL_PASSWORD}"
+      PANEL_SECRET: "${PANEL_SECRET}"
+      COMPOSE_DIR: "${HOMESERVER_DIR}"
+      HOST_SSH_USER: "${HOST_USER}"
+      PIHOLE_PASSWORD: "${PIHOLE_PASSWORD:-}"
+      NEXTCLOUD_DB_PASSWORD: "${NEXTCLOUD_DB_PASSWORD:-}"
+      NTFY_URL: "${NTFY_URL:-}"
+      PC_REPORT_TOKEN: "${PC_REPORT_TOKEN:-}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Compose-Ordner unter demselben Pfad wie auf dem Host einbinden
+      - ${HOMESERVER_DIR}:${HOMESERVER_DIR}
+      - /var/lib/homeserver:/var/lib/homeserver:ro
+      - ./panel/data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
