@@ -407,7 +407,7 @@ views.dienste = {
         <div class="small dim">${d.updates_checked ? `Zuletzt geprüft ${when(d.updates_checked)}` : 'Noch nicht nach Updates gesucht'} · automatisch jede Nacht</div>
         ${jobsHtml}
         ${items || '<div class="empty">Keine Container gefunden.</div>'}
-        <div class="small dim">Vor Updates von Nextcloud oder MariaDB wird automatisch ein Datenbank-Dump gezogen. Eigene Builds (Caddy) und das Panel selbst werden hier nicht aktualisiert.</div>
+        <div class="small dim">Vor Updates von Nextcloud oder MariaDB wird automatisch ein Datenbank-Dump gezogen. Eigene Builds (Caddy) werden hier nicht aktualisiert, das Panel selbst unter System → Panel-Code.</div>
       </div>`;
   },
   after() {
@@ -963,7 +963,8 @@ actions.allow = async (el) => {
 views.system = {
   interval: 20000,
   load: async () => {
-    const d = await api('/api/system');
+    const [d, git] = await Promise.all([api('/api/system'), api('/api/git').catch((err) => ({ error: err.message }))]);
+    d.git = git;
     if (d.host && d.host.error) {
       try { d.pub = await api('/api/system/pubkey'); } catch { /* egal */ }
     }
@@ -1035,11 +1036,117 @@ views.system = {
               ${ts ? `<div class="kv"><span>Dieser Pi</span><span class="mono small">${esc(ts.self.ip || '–')}</span></div>
                 <div class="stack divided" style="gap:8px">${ts.devices.map((x) => `<div class="row small"><span><span class="dot ${x.online ? 'ok' : ''}"></span> ${esc(x.name)}</span><span class="mono muted">${esc(x.ip)}</span></div>`).join('')}</div>` : '<div class="small muted">Kein Status verfügbar.</div>'}
             </div>
+            ${gitCard(d.git)}
           </div>
         </div>
       </div>`;
   },
 };
+/* ---------- Panel-Code (Git) ---------- */
+const shortHash = (h) => (h ? String(h).slice(0, 7) : '–');
+function commitRows(list) {
+  return list.map((c) => `<div class="row small">
+    <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span class="mono muted">${esc(c.hash)}</span> ${esc(c.subject)}</span>
+    <span class="muted" style="flex-shrink:0">${esc(ago(c.time))}</span></div>`).join('');
+}
+function gitCard(g) {
+  if (!g) return '';
+  const headRight = g.branch ? `<span class="small mono">${esc(g.branch)}</span>` : '';
+  if (g.error) {
+    return `<div class="card"><div class="card-head"><h2>Panel-Code (Git)</h2>${headRight}</div>
+      <div class="small" style="color:var(--warn-text)">${esc(g.error)}</div></div>`;
+  }
+  let state;
+  if (!g.upstream) state = '<div class="notice"><div><div class="t" style="font-size:13px">Kein Upstream-Branch</div><div class="d">Der Branch folgt keinem Remote-Branch, Pullen geht nicht.</div></div></div>';
+  else if (g.behind) {
+    state = `<div class="notice warn" style="flex-direction:column;align-items:stretch;gap:8px;padding:10px 12px">
+      <div><div class="t" style="font-size:13px">${g.behind} neue${g.behind === 1 ? 'r' : ''} Commit${g.behind === 1 ? '' : 's'} auf ${esc(g.upstream)}</div></div>
+      <div class="stack" style="gap:4px">${commitRows(g.incoming || [])}</div></div>`;
+  } else {
+    state = `<div class="notice" style="padding:10px 12px"><div><div class="t" style="font-size:13px">Aktuell mit ${esc(g.upstream)}</div>
+      <div class="d">zuletzt geprüft ${esc(ago(g.fetched))}</div></div></div>`;
+  }
+  const running = g.running
+    ? `${esc(shortHash(g.running))} ${g.running_current ? '<span style="color:var(--ok)">(aktuell)</span>' : '<span style="color:var(--warn-text)">(älter als das Repo)</span>'}`
+    : 'unbekannt';
+  const extra = [];
+  if (g.ahead) extra.push(`<div class="small" style="color:var(--warn-text)">${g.ahead} lokale${g.ahead === 1 ? 'r' : ''} Commit${g.ahead === 1 ? '' : 's'} auf dem Pi, die nicht auf ${esc(g.upstream)} sind.</div>`);
+  if ((g.dirty || []).length) {
+    extra.push(`<div class="small" style="color:var(--warn-text)">Lokale Änderungen im Repo, Pullen kann daran scheitern:</div>
+      <pre class="logbox" style="max-height:120px">${esc(g.dirty.join('\n'))}</pre>`);
+  }
+  if (g.fetch_error) extra.push(`<div class="small" style="color:var(--warn-text)">Abgleich mit GitHub fehlgeschlagen: ${esc(g.fetch_error)}</div>`);
+  if (g.needs_deploy) {
+    const n = (g.copy_diff || []).length;
+    extra.push(`<div class="notice warn" style="padding:10px 12px"><div><div class="t" style="font-size:13px">Panel läuft nicht mit dem Stand im Repo</div>
+      <div class="d">${g.copy_missing ? 'Die Kopie im Compose-Ordner fehlt.' : n ? `${n} Datei${n === 1 ? '' : 'en'} im Compose-Ordner weich${n === 1 ? 't' : 'en'} ab.` : 'Das laufende Panel ist älter als das Repo.'} „Übernehmen und neu bauen“ wendet den Stand an.</div></div></div>`);
+  }
+  for (const f of g.host_files || []) {
+    extra.push(`<div class="notice warn" style="flex-direction:column;align-items:stretch;gap:6px;padding:10px 12px">
+      <div><div class="t" style="font-size:13px">${esc(f.name)} auf dem Pi ist veraltet</div>
+        <div class="d">Läuft als root und wird deshalb nicht automatisch installiert. Einmal im Terminal ausführen:</div></div>
+      <pre class="logbox" style="user-select:all">${esc(f.command)}</pre>
+      <div class="btn-row"><button class="btn sm" data-action="copy-cmd" data-cmd="${esc(f.command)}">Befehl kopieren</button><a class="btn sm" href="#/terminal">Terminal öffnen</a></div>
+    </div>`);
+  }
+  const buttons = g.job
+    ? `<button class="btn sm" data-action="watch" data-job="${esc(g.job.id)}">${svg(ICON.spin, 14).replace('<svg', '<svg class="spin"')} ${esc(g.job.title)} …</button>`
+    : `<button class="btn sm" data-action="git-check">Prüfen</button>
+       ${g.behind ? '<button class="btn sm warn" data-action="git-pull">Pullen</button>' : ''}
+       <button class="btn sm ${g.needs_deploy && !g.behind ? 'primary' : ''}" data-action="git-deploy" data-target="${esc(g.head_full || '')}">Übernehmen und neu bauen</button>`;
+  return `<div class="card">
+    <div class="card-head"><h2>Panel-Code (Git)</h2>${headRight}</div>
+    <div class="kv"><span>Repo</span><span class="mono small">${esc(g.repo)}</span></div>
+    <div class="kv"><span>Stand im Repo</span><span class="small" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span class="mono">${esc(g.head ? g.head.hash : '–')}</span> ${g.head ? `${esc(g.head.subject)} · ${esc(ago(g.head.time))}` : ''}</span></div>
+    <div class="kv"><span>Panel läuft mit</span><span class="small"><span class="mono">${running}</span></span></div>
+    ${state}
+    ${extra.join('')}
+    <div class="btn-row">${buttons}</div>
+  </div>`;
+}
+actions['git-check'] = (el) => runAction(el, () => api('/api/git?fetch=1'));
+actions['git-pull'] = (el) => runAction(el, () => api('/api/git/pull', { method: 'POST' }));
+actions['copy-cmd'] = (el) => copyText(el.dataset.cmd).then((ok) => toast(ok ? 'Befehl kopiert' : 'Kopieren nicht möglich', ok ? 'ok' : 'error'));
+actions['git-deploy'] = async (el) => {
+  const ok = await confirmBox('Panel neu bauen?', 'Der Stand aus dem Repo wird in den Compose-Ordner kopiert, das Image neu gebaut und das Panel neu gestartet. Das dauert auf dem Pi ein paar Minuten; danach lädt die Seite von selbst neu.', 'Neu bauen', 'warn');
+  if (!ok) return;
+  const target = el.dataset.target;
+  el.disabled = true;
+  try {
+    const res = await api('/api/git/deploy', { method: 'POST' });
+    watchJob(res.job, (j) => { if (j.state === 'ok') waitForRestart(target); });
+  } catch (err) {
+    toast(err.message, 'error');
+    el.disabled = false;
+  }
+};
+/* Nach dem Neubau warten, bis das neue Panel antwortet, dann die Seite neu laden */
+async function waitForRestart(target) {
+  const say = (t) => { const e = $('#job-state'); if (e) e.textContent = t; };
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  say('Panel startet neu …');
+  const until = Date.now() + 5 * 60000;
+  let sawDown = false;
+  await pause(3000);
+  while (Date.now() < until) {
+    try {
+      const r = await fetch('/api/me', { credentials: 'same-origin', cache: 'no-store' });
+      if (!r.ok) sawDown = true;
+      else {
+        const me = await r.json();
+        if ((target && me.version === target) || (!target && sawDown)) {
+          say('Neu gestartet, Seite wird neu geladen …');
+          setTimeout(() => location.reload(), 800);
+          return;
+        }
+      }
+    } catch {
+      sawDown = true;
+    }
+    await pause(2000);
+  }
+  say('Das Panel meldet sich nicht zurück. Seite neu laden oder im Terminal prüfen: docker compose ps');
+}
 actions['apt-check'] = (el) => runAction(el, () => api('/api/system/apt', { method: 'POST' }));
 actions['apt-upgrade'] = async (el) => {
   if (!(await confirmBox('Systemupdates installieren', 'Die Updates werden mit apt full-upgrade installiert (wie von Raspberry Pi empfohlen). Das kann einige Minuten dauern, die Dienste laufen dabei weiter.', 'Installieren', 'warn'))) return;

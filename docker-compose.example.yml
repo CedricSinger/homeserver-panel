@@ -15,6 +15,7 @@ services:
       NEXTCLOUD_DB_PASSWORD: "${NEXTCLOUD_DB_PASSWORD:-}"
       NTFY_URL: "${NTFY_URL:-}"
       PC_REPORT_TOKEN: "${PC_REPORT_TOKEN:-}"
+      PANEL_REPO_DIR: "${PANEL_REPO_DIR:-}"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       # Compose-Ordner unter demselben Pfad wie auf dem Host einbinden

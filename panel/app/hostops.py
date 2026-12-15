@@ -111,7 +111,10 @@ class Host:
 
     async def helper_stream(self, job: Job, sub: str, timeout: float = 3600) -> int:
         """Helper-Befehl ausführen und Ausgabe live ins Job-Log schreiben."""
-        command = self.helper_cmd(sub)
+        return await self.stream(job, self.helper_cmd(sub), timeout=timeout)
+
+    async def stream(self, job: Job, command: str, timeout: float = 3600) -> int:
+        """Befehl als SSH-Benutzer auf dem Host ausführen und Ausgabe live ins Job-Log schreiben."""
         job.log(f"$ {command}")
         if settings.HOST_MODE == "local":
             proc = await asyncio.create_subprocess_exec(

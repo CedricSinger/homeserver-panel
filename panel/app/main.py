@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import dockerops, settings
+from . import dockerops, gitops, settings
 from .hostops import TerminalSession, ensure_key, host
 from .monitor import monitor
 from .pihole import RECOMMENDED, UNFILTERED_GROUP, PiHoleError, pihole
@@ -96,7 +96,9 @@ async def logout(request: Request):
 
 @app.get("/api/me")
 async def me(request: Request):
-    return {"auth": bool(request.session.get("auth"))}
+    if not request.session.get("auth"):
+        return {"auth": False}
+    return {"auth": True, "version": gitops.running_version()}
 
 
 auth = [Depends(require_auth)]
@@ -605,6 +607,23 @@ async def system_power(body: PowerBody):
         raise HTTPException(400, "Bitte bestätigen")
     rc, out, err = await host.helper(body.action, timeout=15)
     return {"ok": True, "message": (out or err).strip()}
+
+
+@app.get("/api/git", dependencies=auth)
+async def git_status(fetch: bool = False):
+    data = await gitops.status(fetch)
+    job = jobs.running("git")
+    return {**data, "job": job.to_dict() if job else None}
+
+
+@app.post("/api/git/pull", dependencies=auth)
+async def git_pull():
+    return job_response(jobs.start("Repo pullen", "git", gitops.pull))
+
+
+@app.post("/api/git/deploy", dependencies=auth)
+async def git_deploy():
+    return job_response(jobs.start("Panel übernehmen und neu bauen", "git", gitops.deploy))
 
 
 @app.get("/api/system/pubkey", dependencies=auth)

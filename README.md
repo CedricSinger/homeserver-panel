@@ -15,6 +15,7 @@ Ein schlankes Web-Panel für einen kleinen Homeserver (z. B. Raspberry Pi) mit D
 - **Backups:** Status des restic-Backups, Verlauf der letzten 14 Tage, Snapshots, Backup jetzt starten, Protokoll, Anleitung zum Wiederherstellen und optional der Status einer Kopie auf einem Windows-PC
 - **Pi-hole (v6):** Statistik, Geräte aus dem Tailnet und dem Heimnetz (z. B. Fire TV) mit Gruppenzuordnung, Gruppen mit eigener Auswahl an Blocklisten und eigenen erlaubten/blockierten Domains, abonnierte Listen mit Änderungen seit dem letzten Update, empfohlene Listen mit einem Klick, zuletzt blockierte Domains mit „Erlauben“, Filter kurz pausieren
 - **System:** Temperatur, Stromversorgung, Betriebssystem-Updates (apt full-upgrade, mit Liste der ausstehenden Pakete und Hinweis, wenn ein Neustart nötig ist), NAS-Speicher, Tailscale-Geräte, Neustart/Herunterfahren
+- **Panel aktualisieren:** Git-Stand des Klons auf dem Pi, Pullen und Panel neu bauen per Knopfdruck, Hinweis auf veraltete Host-Skripte
 - **Terminal** im Browser (xterm.js über SSH): am PC Kopieren/Einfügen wie im VS-Code-Terminal (Strg+C/V, Strg+Umschalt+C/V, Rechtsklick), am Handy Zusatztasten für Strg, Esc, Tab, Pfeile, Kopieren und Einfügen
 - **Benachrichtigungen** per [ntfy](https://ntfy.sh) bei neuen Problemen und deren Behebung
 
@@ -160,9 +161,21 @@ Damit das Panel den Status anzeigt, muss `PC_REPORT_TOKEN` in `.env` gesetzt sei
 
 ## Aktualisieren
 
+**Im Panel:** Unter System → „Panel-Code (Git)“ siehst du, ob es neue Commits gibt, mit welchem Stand das Panel läuft und ob der Host-Helper oder das Backup-Skript veraltet sind.
+
+- **Pullen** holt die neuen Commits in den Klon (`git pull --ff-only` als dein Benutzer). Hast du auf dem Pi lokal etwas im Repo geändert, bricht das sauber ab.
+- **Übernehmen und neu bauen** kopiert `panel/` in den Compose-Ordner (`panel/data` bleibt unberührt), baut das Image und startet das Panel neu. Die Seite lädt danach von selbst neu.
+- **Helper und Backup-Skript** laufen als root und werden deshalb nie automatisch installiert. Ist einer veraltet, zeigt das Panel den passenden `sudo install …`-Befehl zum Kopieren an.
+
+Liegt der Klon nicht unter `~/homeserver-panel`, setz `PANEL_REPO_DIR` in der `.env` (Pfad auf dem Host).
+
+**Von Hand:**
 ```bash
 cd ~/homeserver-panel && git pull
 cp -r panel/app panel/static panel/Dockerfile panel/requirements.txt ~/docker/panel/
+git rev-parse HEAD > ~/docker/panel/app/VERSION    # optional: damit das Panel seinen Stand kennt
+# nur wenn sich host/homeserver-helper geändert hat:
+sudo install -o root -g root -m 0755 host/homeserver-helper /usr/local/sbin/homeserver-helper
 cd ~/docker && sudo docker compose up -d --build panel
 ```
 
