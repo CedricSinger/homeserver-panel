@@ -111,7 +111,7 @@ class PiHole:
                 "id": item.get("id"), "address": addr, "comment": item.get("comment") or "",
                 "enabled": item.get("enabled", True), "number": number, "updated": updated,
                 "status": item.get("status"), "delta": history[addr].get("delta"),
-                "invalid": item.get("invalid_domains", 0),
+                "invalid": item.get("invalid_domains", 0), "groups": item.get("groups") or [],
             })
         if changed:
             state.set("pihole_lists", history)
@@ -137,54 +137,179 @@ class PiHole:
             data = await self.req("GET", "/stats/recent_blocked", params={"count": limit})
             return [{"domain": d, "count": None, "last": None, "client": ""} for d in data.get("blocked", [])]
 
-    # --- Gruppen / Geräte ---------------------------------------------------
-    async def _unfiltered_group_id(self) -> int:
+    # --- Gruppen -------------------------------------------------------------
+    async def groups(self) -> list[dict]:
         data = await self.req("GET", "/groups")
-        for g in data.get("groups", []):
-            if g.get("name") == UNFILTERED_GROUP:
-                return g["id"]
-        await self.req("POST", "/groups", json={
-            "name": UNFILTERED_GROUP, "comment": "Vom Panel angelegt: Geräte ohne Filter", "enabled": True,
-        })
-        data = await self.req("GET", "/groups")
-        for g in data.get("groups", []):
-            if g.get("name") == UNFILTERED_GROUP:
-                return g["id"]
-        raise PiHoleError("Gruppe 'ungefiltert' konnte nicht angelegt werden")
+        return [{"id": g.get("id"), "name": g.get("name", ""), "comment": g.get("comment") or "",
+                 "enabled": g.get("enabled", True)} for g in data.get("groups", [])]
 
-    async def client_filters(self) -> dict[str, bool]:
-        """IP → wird gefiltert? (Geräte ohne Eintrag werden gefiltert)"""
-        data = await self.req("GET", "/clients")
-        groups = await self.req("GET", "/groups")
-        unf = next((g["id"] for g in groups.get("groups", []) if g.get("name") == UNFILTERED_GROUP), None)
-        result = {}
-        for c in data.get("clients", []):
+    async def _group_id(self, name: str) -> int | None:
+        return next((g["id"] for g in await self.groups() if g["name"] == name), None)
+
+    async def unfiltered_group_id(self) -> int:
+        gid = await self._group_id(UNFILTERED_GROUP)
+        if gid is None:
+            gid = await self.create_group(UNFILTERED_GROUP, "Vom Panel angelegt: Geräte ohne Filter")
+        return gid
+
+    async def create_group(self, name: str, comment: str = "", template: int | None = None) -> int:
+        await self.req("POST", "/groups", json={"name": name, "comment": comment, "enabled": True})
+        gid = await self._group_id(name)
+        if gid is None:
+            raise PiHoleError(f"Gruppe '{name}' konnte nicht angelegt werden")
+        if template is not None:
+            # Listen und eigene Einträge der Vorlage übernehmen
+            for item in await self._raw_lists():
+                if template in (item.get("groups") or []):
+                    await self._put_list(item, sorted(set(item.get("groups") or []) | {gid}))
+            for d in await self._raw_domains():
+                if template in (d.get("groups") or []):
+                    await self._put_domain(d, sorted(set(d.get("groups") or []) | {gid}))
+        return gid
+
+    async def _group_name(self, gid: int) -> str:
+        g = next((g for g in await self.groups() if g["id"] == gid), None)
+        if g is None:
+            raise PiHoleError("Unbekannte Gruppe")
+        return g["name"]
+
+    async def update_group(self, gid: int, name: str, comment: str) -> None:
+        old = await self._group_name(gid)
+        await self.req("PUT", f"/groups/{quote(old, safe='')}", json={"name": name, "comment": comment, "enabled": True})
+
+    async def delete_group(self, gid: int) -> None:
+        if gid == 0:
+            raise PiHoleError("Die Standardgruppe kann nicht gelöscht werden")
+        name = await self._group_name(gid)
+        # Geräte, die nur in dieser Gruppe sind, landen wieder in der Standardgruppe
+        for c in (await self.req("GET", "/clients")).get("clients", []):
             gids = c.get("groups") or []
-            result[c.get("client", "")] = not (unf is not None and unf in gids and 0 not in gids)
-        return result
+            if gid in gids:
+                rest = [g for g in gids if g != gid] or [0]
+                await self.req("PUT", f"/clients/{quote(c['client'], safe='')}",
+                               json={"comment": c.get("comment") or "", "groups": rest})
+        # Eigene Einträge, die nur zu dieser Gruppe gehören, entfernen
+        for d in await self._raw_domains():
+            if (d.get("groups") or []) == [gid]:
+                await self._delete_domain(d)
+        await self.req("DELETE", f"/groups/{quote(name, safe='')}")
 
-    async def set_client_filter(self, ip: str, name: str, enabled: bool) -> None:
-        unf = await self._unfiltered_group_id()
-        groups = [0] if enabled else [unf]
-        existing = await self.req("GET", "/clients")
-        known = {c.get("client") for c in existing.get("clients", [])}
-        body = {"comment": f"{name} (Panel)", "groups": groups}
-        if ip in known:
-            await self.req("PUT", f"/clients/{quote(ip, safe='')}", json=body)
+    # --- Geräte (Clients) -------------------------------------------------------
+    async def clients(self) -> list[dict]:
+        data = await self.req("GET", "/clients")
+        return [{"client": c.get("client", ""), "comment": c.get("comment") or "", "name": c.get("name") or "",
+                 "groups": c.get("groups") or []} for c in data.get("clients", [])]
+
+    async def client_suggestions(self) -> list[dict]:
+        """Geräte, die Pi-hole schon gesehen hat, aber noch nicht eingetragen sind."""
+        try:
+            data = await self.req("GET", "/clients/_suggestions")
+        except PiHoleError:
+            return []
+
+        def split(v) -> list[str]:
+            if isinstance(v, list):
+                return [str(x) for x in v if x]
+            return [x for x in str(v or "").split(",") if x]
+
+        out = []
+        for c in data.get("clients", []):
+            mac = c.get("hwaddr") or ""
+            if mac.startswith("ip-"):  # Pi-hole kennt die MAC nicht (z. B. Docker-Bridge)
+                mac = ""
+            out.append({
+                "mac": mac, "vendor": c.get("macVendor") or "",
+                "ips": split(c.get("addresses")), "names": split(c.get("names")),
+                "last": c.get("lastQuery") or 0,
+            })
+        return out
+
+    async def set_client(self, client: str, name: str, groups: list[int]) -> None:
+        body = {"comment": f"{name} (Panel)" if name else "", "groups": groups or [0]}
+        known = {c["client"] for c in await self.clients()}
+        if client in known:
+            await self.req("PUT", f"/clients/{quote(client, safe='')}", json=body)
         else:
-            await self.req("POST", "/clients", json={"client": ip, **body})
+            await self.req("POST", "/clients", json={"client": client, **body})
 
-    # --- Aktionen -------------------------------------------------------------
-    async def add_list(self, address: str, comment: str) -> None:
+    async def delete_client(self, client: str) -> None:
+        await self.req("DELETE", f"/clients/{quote(client, safe='')}")
+
+    # --- Blocklisten ------------------------------------------------------------
+    async def _raw_lists(self) -> list[dict]:
+        return (await self.req("GET", "/lists", params={"type": "block"})).get("lists", [])
+
+    async def _put_list(self, item: dict, groups: list[int]) -> None:
+        await self.req("PUT", f"/lists/{quote(item['address'], safe='')}", params={"type": "block"}, json={
+            "comment": item.get("comment") or "", "type": "block", "groups": groups,
+            "enabled": item.get("enabled", True),
+        })
+
+    async def set_list_group(self, address: str, gid: int, member: bool) -> None:
+        item = next((l for l in await self._raw_lists() if l.get("address") == address), None)
+        if item is None:
+            raise PiHoleError("Liste nicht gefunden")
+        groups = set(item.get("groups") or [])
+        groups = groups | {gid} if member else groups - {gid}
+        await self._put_list(item, sorted(groups))
+
+    async def add_list(self, address: str, comment: str, groups: list[int] | None = None) -> None:
         await self.req("POST", "/lists", params={"type": "block"},
-                       json={"address": address, "comment": comment, "groups": [0], "enabled": True})
+                       json={"address": address, "comment": comment, "groups": groups or [0], "enabled": True})
 
     async def delete_list(self, address: str) -> None:
         await self.req("DELETE", f"/lists/{quote(address, safe='')}", params={"type": "block"})
 
+    # --- Eigene Einträge (erlauben / blockieren) --------------------------------
+    async def _raw_domains(self) -> list[dict]:
+        return (await self.req("GET", "/domains")).get("domains", [])
+
+    @staticmethod
+    def _domain_path(d: dict) -> str:
+        return f"/domains/{d['type']}/{d['kind']}/{quote(d['domain'], safe='')}"
+
+    async def _put_domain(self, d: dict, groups: list[int]) -> None:
+        await self.req("PUT", self._domain_path(d), json={
+            "type": d["type"], "kind": d["kind"], "comment": d.get("comment") or "",
+            "groups": groups, "enabled": d.get("enabled", True),
+        })
+
+    async def _delete_domain(self, d: dict) -> None:
+        await self.req("DELETE", self._domain_path(d))
+
+    async def domains(self) -> list[dict]:
+        return [{"id": d.get("id"), "domain": d.get("domain", ""), "type": d.get("type"), "kind": d.get("kind"),
+                 "comment": d.get("comment") or "", "groups": d.get("groups") or [], "enabled": d.get("enabled", True)}
+                for d in await self._raw_domains()]
+
+    async def add_domain(self, domain: str, type_: str, kind: str, groups: list[int], comment: str) -> None:
+        """Eintrag anlegen oder, falls es ihn schon gibt, um die Gruppen erweitern."""
+        existing = next((d for d in await self._raw_domains()
+                         if d.get("domain") == domain and d.get("type") == type_ and d.get("kind") == kind), None)
+        if existing:
+            await self._put_domain(existing, sorted(set(existing.get("groups") or []) | set(groups)))
+        else:
+            await self.req("POST", f"/domains/{type_}/{kind}",
+                           json={"domain": domain, "comment": comment, "groups": groups, "enabled": True})
+
+    async def remove_domain(self, domain: str, type_: str, kind: str, gid: int | None) -> None:
+        """Aus einer Gruppe nehmen; gehört der Eintrag danach zu keiner Gruppe mehr, wird er gelöscht."""
+        d = next((d for d in await self._raw_domains()
+                  if d.get("domain") == domain and d.get("type") == type_ and d.get("kind") == kind), None)
+        if d is None:
+            return
+        rest = [g for g in (d.get("groups") or []) if g != gid] if gid is not None else []
+        if rest:
+            await self._put_domain(d, rest)
+        else:
+            await self._delete_domain(d)
+
     async def allow(self, domain: str) -> None:
-        await self.req("POST", "/domains/allow/exact",
-                       json={"domain": domain, "comment": "Über das Panel erlaubt", "groups": [0], "enabled": True})
+        """Aus „Zuletzt blockiert“: gilt für alle Gruppen."""
+        gids = [g["id"] for g in await self.groups()] or [0]
+        await self.add_domain(domain, "allow", "exact", gids, "Über das Panel erlaubt")
+
+    # --- Aktionen -------------------------------------------------------------
 
     async def set_blocking(self, enabled: bool, timer: int | None = None) -> None:
         await self.req("POST", "/dns/blocking", json={"blocking": enabled, "timer": timer})

@@ -248,14 +248,29 @@ async function rerender(first = false) {
   }
 }
 
-/* Klicks über data-action verteilen */
+/* Klicks (data-action), Auswahlfelder (data-change) und Formulare (data-form)
+   in der Seite und im Dialog verteilen */
 const actions = {};
-$('#view').addEventListener('click', (e) => {
-  const el = e.target.closest('[data-action]');
-  if (!el || !$('#view').contains(el)) return;
-  const fn = actions[el.dataset.action];
-  if (fn) { e.preventDefault(); fn(el, e); }
-});
+const changes = {};
+const forms = {};
+for (const root of [$('#view'), $('#modal-body')]) {
+  root.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-action]');
+    if (!el || !root.contains(el)) return;
+    const fn = actions[el.dataset.action];
+    if (fn) { e.preventDefault(); fn(el, e); }
+  });
+  root.addEventListener('change', (e) => {
+    const el = e.target.closest('[data-change]');
+    if (!el || !root.contains(el)) return;
+    const fn = changes[el.dataset.change];
+    if (fn) fn(el, e);
+  });
+  root.addEventListener('submit', (e) => {
+    const fn = forms[e.target.dataset.form];
+    if (fn) { e.preventDefault(); fn(e.target, null); }
+  });
+}
 
 const head = (eyebrow, title, extra = '') => `
   <div class="page-head">
@@ -581,24 +596,145 @@ const listName = (l) => {
   try { const u = new URL(l.address); return u.hostname + (u.pathname.length > 1 ? u.pathname.split('/').slice(-1)[0].replace(/^/, ' · ') : ''); } catch { return l.address; }
 };
 
+/* Zustand der Pi-hole-Seite: letzte Daten und die gerade bearbeitete Gruppe */
+const phState = { data: null, group: null, dirty: false };
+const groupLabel = (g) => (g.id === 0 ? 'Standard' : g.name);
+function sortedGroups(d) {
+  return [...(d.groups || [])].sort((a, b) => (a.id === 0 ? -1 : b.id === 0 ? 1 : a.name.localeCompare(b.name, 'de')));
+}
+function groupStats(d, gid) {
+  const has = (x) => (x.groups || []).includes(gid);
+  return {
+    lists: (d.lists || []).filter((l) => has(l) && l.enabled).length,
+    deny: (d.domains || []).filter((x) => has(x) && x.type === 'deny').length,
+    allow: (d.domains || []).filter((x) => has(x) && x.type === 'allow').length,
+    devices: (d.devices || []).filter(has).length,
+  };
+}
+function groupSelect(d, current, attrs, cls = 'input select') {
+  const groups = sortedGroups(d);
+  const cur = current && current.length ? current : [0];
+  const opts = groups.map((g) => `<option value="${g.id}" ${cur.length === 1 && cur[0] === g.id ? 'selected' : ''}>${esc(groupLabel(g))}</option>`);
+  if (!groups.some((g) => g.name === d.unfiltered_group)) opts.push(`<option value="-1">${esc(d.unfiltered_group || 'ungefiltert')}</option>`);
+  if (cur.length > 1) opts.unshift('<option value="" selected disabled>mehrere</option>');
+  return `<select class="${cls}" ${attrs}>${opts.join('')}</select>`;
+}
+/* "(\.|^)example\.com$" ist Pi-holes Schreibweise für example.com inkl. Subdomains */
+function wildcardOf(e) {
+  if (e.kind !== 'regex') return null;
+  const m = e.domain.match(/^\(\\\.\|\^\)(.+)\$$/);
+  if (!m) return null;
+  const plain = m[1].replace(/\\\./g, '.');
+  return /^[a-z0-9_.-]+$/i.test(plain) ? plain : null;
+}
+async function phDo(el, fn, okMsg) {
+  phState.dirty = true;
+  return runAction(el, fn, okMsg);
+}
+
+function openGroupModal(gid) {
+  const g = ((phState.data && phState.data.groups) || []).find((x) => x.id === gid);
+  if (!g) return;
+  phState.group = gid;
+  openModal(`Gruppe: ${groupLabel(g)}`, '', gid === 0 ? [] : [
+    { label: 'Gruppe löschen', cls: 'danger', onClick: () => deleteGroup(gid) },
+  ]);
+  modalOnClose = () => { phState.group = null; };
+  renderGroupModal();
+  $('#modal-close').focus();
+}
+function renderGroupModal() {
+  const d = phState.data;
+  const g = (d.groups || []).find((x) => x.id === phState.group);
+  if (!g) { closeModal(); return; }
+  const has = (x) => (x.groups || []).includes(g.id);
+  const lists = (d.lists || []).map((l) => `
+    <div class="row">
+      <div style="min-width:0"><div style="font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(listName(l))}</div>
+        <div class="small muted">${num(l.number)} Domains${l.enabled ? '' : ' · deaktiviert'}</div></div>
+      <button class="switch" role="switch" aria-checked="${has(l)}" aria-label="${esc(listName(l))} in ${esc(groupLabel(g))}" data-action="glist" data-address="${esc(l.address)}" data-member="${has(l)}"></button>
+    </div>`).join('');
+  const entries = (d.domains || []).filter(has)
+    .sort((a, b) => (a.type === b.type ? a.domain.localeCompare(b.domain) : a.type === 'deny' ? -1 : 1))
+    .map((e) => {
+      const w = wildcardOf(e);
+      const others = e.groups.length - 1;
+      const info = [e.type === 'deny' ? 'blockiert' : 'erlaubt', w ? 'inkl. Subdomains' : e.kind === 'regex' ? 'Regex' : '',
+        e.enabled ? '' : 'deaktiviert', others ? `auch in ${others} weiteren Gruppe${others > 1 ? 'n' : ''}` : ''].filter(Boolean).join(' · ');
+      return `<div class="row">
+        <div style="min-width:0"><div class="domain"><span class="dot ${e.type === 'deny' ? 'error' : 'ok'}"></span> ${esc(w ? `*.${w}` : e.domain)}</div>
+          <div class="small muted">${esc(info)}</div></div>
+        <button class="icon-btn sm" data-action="entry-del" data-domain="${esc(e.domain)}" data-type="${esc(e.type)}" data-kind="${esc(e.kind)}" aria-label="Eintrag entfernen">${svg(ICON.x, 16)}</button>
+      </div>`;
+    }).join('');
+  const devs = (d.devices || []).filter(has).map((x) => x.name);
+  $('#modal-title').textContent = `Gruppe: ${groupLabel(g)}`;
+  $('#modal-body').innerHTML = `
+    ${g.id === 0 ? '<div class="small muted">Gilt für alle Geräte, die keiner anderen Gruppe zugeordnet sind.</div>' : `
+      <form class="row" style="gap:8px" data-form="group-rename">
+        <input class="input" id="group-name" value="${esc(g.name)}" maxlength="40" aria-label="Name der Gruppe" required>
+        <button class="btn sm" type="submit">Umbenennen</button>
+      </form>`}
+    <div class="small muted">Geräte: ${devs.length ? esc(devs.join(', ')) : 'keine'}</div>
+    <h3 class="sub-h">Blocklisten</h3>
+    <div class="stack divided" style="gap:10px">${lists || '<div class="empty">Noch keine Listen abonniert.</div>'}</div>
+    <h3 class="sub-h">Eigene Einträge</h3>
+    <div class="stack divided" style="gap:8px">${entries || '<div class="empty">Keine eigenen Einträge.</div>'}</div>
+    <form class="stack" style="gap:8px" data-form="entry-add">
+      <input class="input" id="entry-domain" placeholder="z. B. werbung.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Domain" required>
+      <div class="row" style="gap:10px;justify-content:flex-start;flex-wrap:wrap">
+        <select class="input select" id="entry-action" aria-label="Aktion"><option value="deny">Blockieren</option><option value="allow">Erlauben</option></select>
+        <label class="check"><input type="checkbox" id="entry-wild" checked> inkl. Subdomains</label>
+        <button class="btn sm primary" type="submit" style="margin-left:auto">Hinzufügen</button>
+      </div>
+    </form>
+    <div class="small dim">Änderungen wirken sofort, ein Listen-Update ist nicht nötig. Erlaubte Einträge haben Vorrang vor Blocklisten und blockierten Einträgen.</div>`;
+}
+async function deleteGroup(gid) {
+  const g = (phState.data.groups || []).find((x) => x.id === gid);
+  if (!g) return;
+  phState.group = null;
+  const ok = await confirmBox('Gruppe löschen?', `„${g.name}“ wird gelöscht. Geräte darin kommen in „Standard“, eigene Einträge nur dieser Gruppe werden entfernt.`, 'Löschen', 'danger');
+  if (!ok) { openGroupModal(gid); return; }
+  runAction(null, () => api(`/api/pihole/groups/${gid}`, { method: 'DELETE' }), 'Gruppe gelöscht');
+}
+
 views.pihole = {
   interval: 30000,
-  load: () => api('/api/pihole'),
+  load: async () => { phState.data = await api('/api/pihole'); return phState.data; },
   render(d) {
     if (d.error) {
       return `${head('Pi-hole', 'Pi-hole')}<div class="notice error"><div><div class="t">Pi-hole nicht erreichbar</div><div class="d">${esc(d.error)}</div></div></div>`;
     }
     const s = d.summary;
     const paused = d.blocking && !d.blocking.enabled;
+    const groups = sortedGroups(d);
     const devices = (d.devices || []).map((x) => `
       <div class="row">
-        <div style="min-width:0"><div style="font-weight:500">${esc(x.name)}</div><div class="small muted">${esc(x.ip)}${x.online ? '' : ' · offline'}</div></div>
-        <button class="switch" role="switch" aria-checked="${x.filtered}" aria-label="Filter für ${esc(x.name)}" data-action="device" data-ip="${esc(x.ip)}" data-name="${esc(x.name)}" data-filtered="${x.filtered}"></button>
+        <div style="min-width:0"><div style="font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.name)}</div>
+          <div class="small muted">${esc(x.client)} · ${x.source === 'tailscale' ? `Tailscale${x.online ? '' : ', offline'}` : 'Heimnetz'}</div></div>
+        <div class="row" style="gap:6px;flex-shrink:0">
+          ${groupSelect(d, x.groups, `data-change="device-group" data-client="${esc(x.client)}" data-name="${esc(x.name)}" aria-label="Gruppe für ${esc(x.name)}"`)}
+          ${x.source === 'manual' ? `<button class="icon-btn sm" data-action="device-del" data-client="${esc(x.client)}" data-name="${esc(x.name)}" aria-label="${esc(x.name)} entfernen">${svg(ICON.x, 16)}</button>` : ''}
+        </div>
       </div>`).join('');
+    const groupRows = groups.map((g) => {
+      const st = groupStats(d, g.id);
+      const parts = [st.lists ? `${st.lists} Liste${st.lists > 1 ? 'n' : ''}` : 'keine Listen'];
+      if (st.deny) parts.push(`${st.deny} blockiert`);
+      if (st.allow) parts.push(`${st.allow} erlaubt`);
+      parts.push(`${st.devices} Gerät${st.devices === 1 ? '' : 'e'}`);
+      return `<div class="row">
+        <div style="min-width:0"><div style="font-weight:500">${esc(groupLabel(g))}</div><div class="small muted">${esc(parts.join(' · '))}</div></div>
+        <button class="btn sm" data-action="group-edit" data-gid="${g.id}">Bearbeiten</button>
+      </div>`;
+    }).join('');
+    const gname = new Map(groups.map((g) => [g.id, groupLabel(g)]));
     const lists = (d.lists || []).map((l) => `
       <div class="row">
         <div style="min-width:0"><div style="font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(listName(l))}</div>
-          <div class="small muted">${num(l.number)} Domains · ${esc(when(l.updated))}${l.enabled ? '' : ' · deaktiviert'}</div></div>
+          <div class="small muted">${num(l.number)} Domains · ${esc(when(l.updated))}${l.enabled ? '' : ' · deaktiviert'}${groups.length > 1
+            ? ` · ${l.groups.length ? esc(l.groups.map((id) => gname.get(id) || id).join(', ')) : 'in keiner Gruppe'}` : ''}</div></div>
         <div class="row" style="gap:10px;flex-shrink:0">
           ${l.delta == null ? '' : `<span class="mono small ${l.delta >= 0 ? 'delta-plus' : 'delta-minus'}">${l.delta >= 0 ? '+' : '−'}${num(Math.abs(l.delta))}</span>`}
           <button class="btn sm" data-action="list-del" data-address="${esc(l.address)}" aria-label="Liste entfernen">Entfernen</button>
@@ -616,7 +752,7 @@ views.pihole = {
         <button class="btn sm" data-action="allow" data-domain="${esc(b.domain)}">Erlauben</button>
       </div>`).join('');
 
-    return `${head('Filtert die Geräte im Tailnet', 'Pi-hole')}
+    return `${head('Filtert Geräte im Tailnet und im Heimnetz', 'Pi-hole')}
       <div class="stack">
         ${paused ? `<div class="notice warn"><div><div class="t">Filter pausiert</div><div class="d">${d.blocking.timer ? `noch ${Math.ceil(d.blocking.timer / 60)} min` : 'bis zum Einschalten'}</div></div>
           <button class="btn sm warn" data-action="blocking-on">Wieder einschalten</button></div>` : ''}
@@ -628,11 +764,17 @@ views.pihole = {
         <div class="grid two">
           <div class="col">
             <div class="card">
-              <h2>Gefilterte Geräte</h2>
-              <div class="stack divided" style="gap:10px">${devices || '<div class="empty">Keine Tailscale-Geräte gefunden.</div>'}</div>
+              <div class="card-head"><h2>Geräte</h2><span class="small">Gruppe</span></div>
+              <div class="stack divided" style="gap:10px">${devices || '<div class="empty">Noch keine Geräte.</div>'}</div>
               ${d.clients_error ? `<div class="small" style="color:var(--warn-text)">${esc(d.clients_error)}</div>` : ''}
-              <div class="small dim">Gefiltert werden nur Geräte, die Pi-hole als DNS nutzen, also deine Geräte im Tailnet. Alle anderen im Haus nutzen weiter den Router.</div>
+              <button class="btn sm" data-action="device-add">Gerät hinzufügen (z. B. Fire TV)</button>
+              <div class="small dim">Gefiltert werden nur Geräte, die Pi-hole als DNS nutzen: deine Tailscale-Geräte und Geräte im Heimnetz, bei denen der Pi als DNS-Server eingetragen ist. Die Gruppe bestimmt, welche Listen und eigenen Einträge gelten. Nicht eingetragene Geräte landen in „Standard“.</div>
               ${paused ? '' : '<button class="btn sm" data-action="pause">Filter 5 Minuten pausieren (alle Geräte)</button>'}
+            </div>
+            <div class="card">
+              <div class="card-head"><h2>Gruppen</h2><span class="small">Listen und eigene Einträge</span></div>
+              <div class="stack divided" style="gap:10px">${groupRows || '<div class="empty">Keine Gruppen.</div>'}</div>
+              <button class="btn sm" data-action="group-new">Neue Gruppe</button>
             </div>
             <div class="card">
               <div class="card-head"><h2>Zuletzt blockiert</h2><span class="small">Seite kaputt? Hier erlauben</span></div>
@@ -645,7 +787,7 @@ views.pihole = {
               <div class="stack divided" style="gap:10px">${lists || '<div class="empty">Keine Listen abonniert.</div>'}</div>
               ${d.gravity_job ? `<button class="btn sm" data-action="watch" data-job="${esc(d.gravity_job.id)}">Aktualisierung läuft …</button>`
                 : '<button class="btn sm primary" data-action="gravity">Listen jetzt aktualisieren</button>'}
-              <div class="small dim">Pi-hole lädt die Listen zusätzlich jeden Sonntagmorgen automatisch neu. Die Zahl neben der Liste zeigt, wie viele Domains sich beim letzten Update verändert haben.</div>
+              <div class="small dim">Pi-hole lädt die Listen zusätzlich jeden Sonntagmorgen automatisch neu. Die Zahl neben der Liste zeigt, wie viele Domains sich beim letzten Update verändert haben. Neue Listen gelten zuerst nur für „Standard“; für andere Gruppen unter „Gruppen“ einschalten.</div>
             </div>
             <div class="card">
               <h2>Empfohlene Listen</h2>
@@ -661,6 +803,10 @@ views.pihole = {
       </div>`;
   },
   after() {
+    if (phState.dirty) {
+      phState.dirty = false;
+      if (phState.group != null && !$('#modal').hidden) renderGroupModal();
+    }
     const f = document.querySelector('[data-form="custom-list"]');
     if (f) f.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -671,11 +817,129 @@ views.pihole = {
     });
   },
 };
-actions.device = (el) => {
-  const filtered = el.dataset.filtered !== 'true';
-  el.setAttribute('aria-checked', String(filtered));
-  runAction(el, () => api('/api/pihole/device', { method: 'POST', body: { ip: el.dataset.ip, name: el.dataset.name, filtered } }),
-    filtered ? `${el.dataset.name} wird gefiltert` : `${el.dataset.name} wird nicht mehr gefiltert`);
+changes['device-group'] = (el) => {
+  if (el.value === '') return;
+  const label = el.options[el.selectedIndex].textContent;
+  runAction(el, () => api('/api/pihole/device', { method: 'POST', body: { client: el.dataset.client, name: el.dataset.name, group: Number(el.value) } }),
+    `${el.dataset.name} ist jetzt in „${label}“`);
+};
+actions['device-del'] = async (el) => {
+  if (!(await confirmBox(`${el.dataset.name} entfernen?`, 'Das Gerät wird aus Pi-hole ausgetragen. Nutzt es den Pi weiter als DNS, gilt für es danach die Gruppe „Standard“.', 'Entfernen', 'danger'))) return;
+  runAction(el, () => api(`/api/pihole/device?client=${encodeURIComponent(el.dataset.client)}`, { method: 'DELETE' }), `${el.dataset.name} entfernt`);
+};
+actions['device-add'] = () => {
+  const d = phState.data;
+  if (!d) return;
+  const sugg = (d.suggestions || []).map((s) => {
+    const ip = s.ips.find((x) => x.includes('.')) || s.ips[0];
+    const name = s.names[0] || s.vendor || '';
+    return `<div class="row">
+      <div style="min-width:0"><div style="font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(name || ip)}</div>
+        <div class="small muted">${esc([ip, s.mac, s.last ? `zuletzt ${ago(s.last)}` : ''].filter(Boolean).join(' · '))}</div></div>
+      <button class="btn sm" type="button" data-action="device-pick" data-ip="${esc(ip)}" data-name="${esc(name)}">Übernehmen</button>
+    </div>`;
+  }).join('');
+  const dns = d.lan_ip || 'IP des Pi im Heimnetz';
+  phState.group = null;
+  openModal('Gerät hinzufügen', `
+    <form class="stack" style="gap:8px" data-form="device-add">
+      <label class="small muted" for="dev-name">Name</label>
+      <input class="input" id="dev-name" placeholder="z. B. Fire TV Wohnzimmer" maxlength="60" autocomplete="off">
+      <label class="small muted" for="dev-client">IP-Adresse im Heimnetz</label>
+      <input class="input" id="dev-client" placeholder="z. B. 192.168.178.40" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+      <label class="small muted" for="dev-group">Gruppe</label>
+      ${groupSelect(d, [0], 'id="dev-group"', 'input')}
+      <button type="submit" class="sr-submit" tabindex="-1" aria-hidden="true"></button>
+    </form>
+    ${sugg ? `<h3 class="sub-h">Von Pi-hole schon gesehen</h3><div class="stack divided" style="gap:8px">${sugg}</div>` : ''}
+    <details class="small muted">
+      <summary>So nutzt ein Fire TV den Pi-hole</summary>
+      <p>Das Gerät muss den Pi als DNS-Server verwenden, sonst sieht Pi-hole seine Anfragen nicht.</p>
+      <p>Am Fire TV: Einstellungen → Netzwerk → WLAN markieren, Menü-Taste → „Dieses Netzwerk vergessen“. Dann neu verbinden, Passwort eingeben und „Erweitert“ wählen: feste IP-Adresse (z. B. 192.168.178.40), Gateway = Router, Netzwerkpräfix 24, DNS 1 = <span class="mono">${esc(dns)}</span>, DNS 2 leer lassen oder ebenfalls den Pi. Diese feste IP hier eintragen.</p>
+      <p>Alternativ im Router für das Gerät eine feste IP und den Pi als DNS-Server vergeben.</p>
+      <p>Taucht das Gerät nicht unter „Von Pi-hole schon gesehen“ auf, nimmt Pi-hole vermutlich keine Anfragen aus dem Heimnetz an: Port 53 darf nicht nur an die Tailscale-IP gebunden sein, und in Pi-hole unter Einstellungen → DNS muss „Permit all origins“ aktiv sein.</p>
+    </details>`, [
+    { label: 'Abbrechen', onClick: () => closeModal() },
+    { label: 'Hinzufügen', cls: 'primary', onClick: (e) => forms['device-add'](document.querySelector('[data-form="device-add"]'), e.currentTarget) },
+  ]);
+  $('#dev-name').focus();
+};
+actions['device-pick'] = (el) => {
+  $('#dev-client').value = el.dataset.ip;
+  if (!$('#dev-name').value && el.dataset.name) $('#dev-name').value = el.dataset.name;
+  $('#dev-name').focus();
+};
+forms['device-add'] = async (form, btn) => {
+  const client = $('#dev-client').value.trim();
+  if (!client) { $('#dev-client').focus(); return; }
+  const name = $('#dev-name').value.trim() || client;
+  const res = await runAction(btn || null, () => api('/api/pihole/device', { method: 'POST', body: { client, name, group: Number($('#dev-group').value) } }), `${name} hinzugefügt`);
+  if (res) closeModal();
+};
+
+actions['group-edit'] = (el) => openGroupModal(Number(el.dataset.gid));
+actions['group-new'] = () => {
+  const d = phState.data;
+  if (!d) return;
+  phState.group = null;
+  const tpl = sortedGroups(d).map((g) => `<option value="${g.id}" ${g.id === 0 ? 'selected' : ''}>wie „${esc(groupLabel(g))}“</option>`).join('');
+  openModal('Neue Gruppe', `
+    <form class="stack" style="gap:8px" data-form="group-new">
+      <label class="small muted" for="new-group-name">Name</label>
+      <input class="input" id="new-group-name" placeholder="z. B. Fernseher, Kinder" maxlength="40" autocomplete="off" required>
+      <label class="small muted" for="new-group-tpl">Listen und eigene Einträge übernehmen</label>
+      <select class="input" id="new-group-tpl"><option value="">leer starten</option>${tpl}</select>
+      <button type="submit" class="sr-submit" tabindex="-1" aria-hidden="true"></button>
+    </form>
+    <div class="small dim">Danach kannst du Listen ein- und ausschalten und eigene Domains blockieren oder erlauben.</div>`, [
+    { label: 'Abbrechen', onClick: () => closeModal() },
+    { label: 'Anlegen', cls: 'primary', onClick: (e) => forms['group-new'](null, e.currentTarget) },
+  ]);
+  $('#new-group-name').focus();
+};
+forms['group-new'] = async (form, btn) => {
+  const name = $('#new-group-name').value.trim();
+  if (!name) { $('#new-group-name').focus(); return; }
+  const tpl = $('#new-group-tpl').value;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/pihole/groups', { method: 'POST', body: { name, template: tpl === '' ? null : Number(tpl) } });
+    toast(`Gruppe „${name}“ angelegt`, 'ok');
+    closeModal();
+    await rerender();
+    openGroupModal(res.id);
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
+forms['group-rename'] = (form) => {
+  const name = $('#group-name').value.trim();
+  const gid = phState.group;
+  const g = (phState.data.groups || []).find((x) => x.id === gid);
+  if (!g || !name || name === g.name) return;
+  $('#group-name').blur();
+  phDo(form.querySelector('button'), () => api(`/api/pihole/groups/${gid}`, { method: 'PUT', body: { name, comment: g.comment || '' } }), 'Gruppe umbenannt');
+};
+actions.glist = (el) => {
+  const member = el.dataset.member !== 'true';
+  el.setAttribute('aria-checked', String(member));
+  phDo(el, () => api(`/api/pihole/groups/${phState.group}/lists`, { method: 'POST', body: { address: el.dataset.address, member } }));
+};
+forms['entry-add'] = (form) => {
+  const input = $('#entry-domain');
+  const domain = input.value.trim();
+  if (!domain) return;
+  const action = $('#entry-action').value;
+  input.blur();
+  phDo(form.querySelector('button[type="submit"]'), () => api('/api/pihole/domains', {
+    method: 'POST', body: { domain, action, wildcard: $('#entry-wild').checked, group: phState.group },
+  }), action === 'deny' ? `${domain} wird blockiert` : `${domain} ist erlaubt`);
+};
+actions['entry-del'] = (el) => {
+  const q = new URLSearchParams({ domain: el.dataset.domain, type: el.dataset.type, kind: el.dataset.kind, group: String(phState.group) });
+  phDo(el, () => api(`/api/pihole/domains?${q}`, { method: 'DELETE' }), 'Eintrag entfernt');
 };
 actions.pause = (el) => runAction(el, () => api('/api/pihole/blocking', { method: 'POST', body: { enabled: false, seconds: 300 } }), 'Filter für 5 Minuten pausiert');
 actions['blocking-on'] = (el) => runAction(el, () => api('/api/pihole/blocking', { method: 'POST', body: { enabled: true } }), 'Filter wieder aktiv');
@@ -689,7 +953,7 @@ actions['list-del'] = async (el) => {
   await runAction(el, () => api(`/api/pihole/lists?address=${encodeURIComponent(el.dataset.address)}`, { method: 'DELETE' }), 'Liste entfernt. Wirkt nach dem nächsten Listen-Update.');
 };
 actions.allow = async (el) => {
-  if (!(await confirmBox('Domain erlauben?', `${el.dataset.domain} wird ab sofort nicht mehr blockiert.`, 'Erlauben'))) return;
+  if (!(await confirmBox('Domain erlauben?', `${el.dataset.domain} wird ab sofort in allen Gruppen nicht mehr blockiert. Einzelne Gruppen lassen sich unter „Gruppen“ anpassen.`, 'Erlauben'))) return;
   runAction(el, () => api('/api/pihole/allow', { method: 'POST', body: { domain: el.dataset.domain } }), `${el.dataset.domain} erlaubt`);
 };
 
@@ -728,13 +992,23 @@ views.system = {
               <div class="kv"><span>Betriebssystem</span><span>${esc(h.os || '–')}</span></div>
               <div class="kv"><span>Kernel</span><span class="mono small">${esc(h.kernel || '–')}</span></div>
               <div class="notice wrap ${apt && apt.upgradable ? 'warn' : ''}" style="padding:10px 12px">
-                <div><div class="t" style="font-size:13px">${apt ? (apt.upgradable ? `${apt.upgradable} Systemupdates` : 'System ist aktuell') : 'Updatestatus unbekannt'}</div>
-                  <div class="d">${apt ? `${apt.security ? `davon ${apt.security} Sicherheitsupdates · ` : ''}Paketlisten ${esc(when(apt.lists_updated))}` : ''}</div></div>
+                <div style="min-width:0;flex:1 1 200px"><div class="t" style="font-size:13px">${apt ? (apt.upgradable ? `${apt.upgradable} Systemupdate${apt.upgradable === 1 ? '' : 's'}` : 'System ist aktuell') : 'Updatestatus unbekannt'}</div>
+                  <div class="d">${apt ? `${apt.security ? `davon ${apt.security} Sicherheitsupdates · ` : ''}Paketlisten ${esc(when(apt.lists_updated))}` : ''}</div>
+                  ${apt && apt.upgradable && (apt.packages || []).length ? `<div class="d mono" style="word-break:break-word">${esc(apt.packages.join(', '))}${apt.upgradable > apt.packages.length ? ' …' : ''}</div>` : ''}
+                  ${apt && (apt.held || []).length ? `<div class="d">Gesperrt (apt-mark hold), wird nicht aktualisiert: <span class="mono">${esc(apt.held.join(', '))}</span></div>` : ''}</div>
                 <div class="row" style="gap:6px;flex-shrink:0">
+                  ${d.apt_job ? `<button class="btn sm" data-action="watch" data-job="${esc(d.apt_job.id)}">${svg(ICON.spin, 14).replace('<svg', '<svg class="spin"')} Läuft …</button>` : `
                   <button class="btn sm" data-action="apt-check">Suchen</button>
-                  ${apt && apt.upgradable ? '<button class="btn sm warn" data-action="apt-upgrade">Installieren</button>' : ''}
+                  ${apt && apt.upgradable ? '<button class="btn sm warn" data-action="apt-upgrade">Installieren</button>' : ''}`}
                 </div>
               </div>
+              ${apt && apt.reboot_required ? `<div class="notice" style="padding:10px 12px">
+                <div style="min-width:0"><div class="t" style="font-size:13px">Neustart nötig</div>
+                  <div class="d">${apt.kernel_installed && apt.kernel_installed !== apt.kernel_running
+                    ? `Kernel ${esc(apt.kernel_installed)} ist installiert, läuft aber noch ${esc(apt.kernel_running)}.`
+                    : 'Einige Updates werden erst nach einem Neustart aktiv.'}</div></div>
+                <button class="btn sm" data-action="power" data-power="reboot" style="flex-shrink:0">Neu starten</button>
+              </div>` : ''}
             </div>
             <div class="card">
               <div class="card-head"><h2>Terminal</h2><span class="small">Shell als ${esc(d.host_user || "")}</span></div>
@@ -768,7 +1042,7 @@ views.system = {
 };
 actions['apt-check'] = (el) => runAction(el, () => api('/api/system/apt', { method: 'POST' }));
 actions['apt-upgrade'] = async (el) => {
-  if (!(await confirmBox('Systemupdates installieren', 'Die Updates werden mit apt installiert. Das kann einige Minuten dauern. Die Dienste laufen dabei weiter.', 'Installieren', 'warn'))) return;
+  if (!(await confirmBox('Systemupdates installieren', 'Die Updates werden mit apt full-upgrade installiert (wie von Raspberry Pi empfohlen). Das kann einige Minuten dauern, die Dienste laufen dabei weiter.', 'Installieren', 'warn'))) return;
   runAction(el, () => api('/api/system/apt?upgrade=true', { method: 'POST' }));
 };
 actions.power = async (el) => {
@@ -798,14 +1072,47 @@ function loadCss(href) {
   document.head.append(l);
 }
 
+/* Zwischenablage: Clipboard-API (braucht HTTPS), sonst der alte Weg über ein Textfeld */
+function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).then(() => true, () => false);
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.append(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { /* nicht unterstützt */ }
+  ta.remove();
+  return Promise.resolve(ok);
+}
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const FINE_POINTER = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+/* Strg + Zeichen als Steuerzeichen (für die Strg-Taste am Handy) */
+function ctrlChar(ch) {
+  if (ch.length !== 1) return null;
+  const c = ch.toLowerCase().charCodeAt(0);
+  if (c >= 97 && c <= 122) return String.fromCharCode(c - 96);
+  return { '@': '\x00', ' ': '\x00', '[': '\x1b', '\\': '\x1c', ']': '\x1d', '^': '\x1e', '_': '\x1f', '?': '\x7f' }[ch] ?? null;
+}
+
 views.terminal = {
   render() {
-    const keys = [['Esc', '\x1b'], ['Tab', '\t'], ['Strg+C', '\x03'], ['Strg+D', '\x04'], ['↑', '\x1b[A'], ['↓', '\x1b[B'], ['←', '\x1b[D'], ['→', '\x1b[C'], ['|', '|'], ['/', '/'], ['~', '~'], ['-', '-']];
+    // Zusatztasten nur auf Touch-Geräten (am PC funktionieren die normalen Tastenkürzel)
+    const keys = [['Esc', '\x1b'], ['Tab', '\t'], ['Strg+C', '\x03'], ['Strg+D', '\x04'], ['Strg+L', '\x0c'], ['Strg+R', '\x12'],
+      ['↑', '\x1b[A'], ['↓', '\x1b[B'], ['←', '\x1b[D'], ['→', '\x1b[C'], ['|', '|'], ['/', '/'], ['~', '~'], ['-', '-']];
     return `<div class="page-head"><div><div class="eyebrow">Shell auf dem Server</div><h1>Terminal</h1></div>
         <div class="head-actions"><button class="btn sm" data-action="term-reconnect">Neu verbinden</button></div></div>
       <div class="term-wrap">
         <div class="term" id="term"></div>
-        <div class="keys">${keys.map(([l, seq]) => `<button type="button" data-key="${esc(seq)}">${esc(l)}</button>`).join('')}</div>
+        <div class="keys">
+          <button type="button" data-mod="ctrl" aria-pressed="false" title="Nächste Taste mit Strg senden">Strg</button>
+          ${keys.map(([l, seq]) => `<button type="button" data-key="${esc(seq)}">${esc(l)}</button>`).join('')}
+          <button type="button" data-term="paste">Einfügen</button>
+          <button type="button" data-term="copy">Kopieren</button>
+        </div>
+        <div class="small dim term-hint">${IS_MAC ? 'Cmd+C kopiert, Cmd+V fügt ein, Strg+C bricht ab'
+          : 'Strg+C kopiert markierten Text, ohne Markierung bricht es ab · Strg+V oder Rechtsklick fügt ein · Strg+Umschalt+C/V geht auch'}</div>
       </div>`;
   },
   async after() {
@@ -829,7 +1136,7 @@ function startTerminal() {
   el.innerHTML = '';
   const term = new window.Terminal({
     cursorBlink: true, fontSize: window.innerWidth < 600 ? 12 : 14, fontFamily: 'JetBrains Mono, ui-monospace, Menlo, monospace',
-    theme: { background: '#000000', foreground: '#E6E9EE', cursor: '#7DD3FC' }, scrollback: 5000,
+    theme: { background: '#000000', foreground: '#E6E9EE', cursor: '#7DD3FC', selectionBackground: '#7DD3FC55' }, scrollback: 5000,
   });
   const fit = new window.FitAddon.FitAddon();
   term.loadAddon(fit);
@@ -839,27 +1146,124 @@ function startTerminal() {
   const ws = new WebSocket(`${proto}://${location.host}/api/terminal?cols=${term.cols}&rows=${term.rows}`);
   ws.binaryType = 'arraybuffer';
   const send = (obj) => { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); };
+  const input = (data) => send({ type: 'input', data });
+
+  // Schutz vor Strg+W (schließt sonst den Tab statt ein Wort zu löschen)
+  const beforeUnload = (e) => { e.preventDefault(); e.returnValue = ''; };
+  ws.onopen = () => window.addEventListener('beforeunload', beforeUnload);
   ws.onmessage = (ev) => {
     if (typeof ev.data === 'string') {
       try { const m = JSON.parse(ev.data); if (m.type === 'error') term.write(`\r\n\x1b[31m${m.message}\x1b[0m\r\n`); } catch { term.write(ev.data); }
     } else term.write(new Uint8Array(ev.data));
   };
-  ws.onclose = () => term.write('\r\n\x1b[33m[Verbindung beendet – „Neu verbinden“ antippen]\x1b[0m\r\n');
-  const dataSub = term.onData((data) => send({ type: 'input', data }));
+  ws.onclose = () => {
+    window.removeEventListener('beforeunload', beforeUnload);
+    term.write('\r\n\x1b[33m[Verbindung beendet – „Neu verbinden“ antippen]\x1b[0m\r\n');
+  };
+
+  // Strg-Taste der Handy-Leiste: gilt für das nächste getippte Zeichen
+  let ctrlArmed = false;
+  const setCtrl = (on) => {
+    ctrlArmed = on;
+    const b = $('[data-mod="ctrl"]');
+    if (b) b.setAttribute('aria-pressed', String(on));
+  };
+  const dataSub = term.onData((data) => {
+    if (ctrlArmed) {
+      setCtrl(false);
+      const c = ctrlChar(data);
+      if (c) data = c;
+    }
+    input(data);
+  });
+
+  const copySelection = () => {
+    if (!term.hasSelection()) return false;
+    const text = term.getSelection().replace(/\s+$/, '');
+    term.clearSelection();
+    copyText(text).then((ok) => { if (!ok) toast('Kopieren nicht möglich', 'error'); term.focus(); });
+    return true;
+  };
+  const pasteClipboard = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) term.paste(text);
+    } catch {
+      toast(FINE_POINTER ? 'Kein Zugriff auf die Zwischenablage, bitte Strg+V verwenden' : 'Kein Zugriff auf die Zwischenablage', 'error');
+    }
+    term.focus();
+  };
+
+  // Tastenkürzel wie im VS-Code-Terminal
+  term.attachCustomKeyEventHandler((e) => {
+    if (e.type !== 'keydown') return true;
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const ctrl = e.ctrlKey && !e.altKey && !e.metaKey;
+    const cmd = IS_MAC && e.metaKey && !e.ctrlKey && !e.altKey;
+    // Kopieren: Strg+C mit Markierung, Strg+Umschalt+C, Strg+Einfg, auf dem Mac Cmd+C
+    if ((ctrl && key === 'c' && (e.shiftKey || (!IS_MAC && term.hasSelection()))) || (ctrl && key === 'Insert') || (cmd && key === 'c')) {
+      e.preventDefault();
+      copySelection();
+      return false;
+    }
+    // Einfügen: Strg+V, Strg+Umschalt+V, Umschalt+Einfg, Cmd+V. Der Browser löst dann ein
+    // normales Einfügen aus, das xterm selbst verarbeitet (ohne Berechtigungsabfrage).
+    if (((ctrl || cmd) && key === 'v') || (e.shiftKey && !e.ctrlKey && !e.altKey && key === 'Insert')) return false;
+    // Alles markieren: Strg+Umschalt+A / Cmd+A
+    if ((ctrl && e.shiftKey && key === 'a') || (cmd && key === 'a')) {
+      e.preventDefault();
+      term.selectAll();
+      return false;
+    }
+    // Wort löschen wie in VS Code
+    if (ctrl && !e.shiftKey && key === 'Backspace') { e.preventDefault(); input('\x17'); return false; }
+    if (ctrl && !e.shiftKey && key === 'Delete') { e.preventDefault(); input('\x1bd'); return false; }
+    return true;
+  });
+
+  // Rechtsklick wie in VS Code unter Windows/Linux: mit Markierung kopieren, sonst einfügen
+  const onContext = (e) => {
+    if (!FINE_POINTER || IS_MAC) return;
+    e.preventDefault();
+    if (!copySelection()) pasteClipboard();
+  };
+  el.addEventListener('contextmenu', onContext);
+
   const ro = new ResizeObserver(() => { try { fit.fit(); send({ type: 'resize', cols: term.cols, rows: term.rows }); } catch { /* ignorieren */ } });
   ro.observe(el);
+
   const keyHandler = (e) => {
-    const b = e.target.closest('[data-key]');
-    if (!b) return;
+    const b = e.target.closest('[data-key], [data-mod], [data-term]');
+    if (!b || !b.closest('.keys')) return;
     e.preventDefault();
-    send({ type: 'input', data: b.dataset.key });
+    if (b.dataset.mod === 'ctrl') setCtrl(!ctrlArmed);
+    else if (b.dataset.term === 'paste') { pasteClipboard(); return; }
+    else if (b.dataset.term === 'copy') {
+      if (!copySelection()) {
+        // Ohne Markierung (am Handy kaum möglich) den sichtbaren Bildschirm kopieren
+        const buf = term.buffer.active;
+        const lines = [];
+        for (let i = buf.viewportY; i < buf.viewportY + term.rows; i++) {
+          const line = buf.getLine(i);
+          if (line) lines.push(line.translateToString(true));
+        }
+        copyText(lines.join('\n').replace(/\s+$/, '')).then((ok) => toast(ok ? 'Bildschirminhalt kopiert' : 'Kopieren nicht möglich', ok ? 'ok' : 'error'));
+      } else toast('Markierung kopiert', 'ok');
+    } else {
+      setCtrl(false);
+      input(b.dataset.key);
+    }
     term.focus();
   };
   $('#view').addEventListener('click', keyHandler);
   term.focus();
   termCtx = {
     dispose() {
-      ro.disconnect(); dataSub.dispose(); $('#view').removeEventListener('click', keyHandler);
+      ro.disconnect(); dataSub.dispose();
+      $('#view').removeEventListener('click', keyHandler);
+      el.removeEventListener('contextmenu', onContext);
+      window.removeEventListener('beforeunload', beforeUnload);
+      ws.onclose = null; ws.onmessage = null;
       try { ws.close(); } catch { /* egal */ }
       term.dispose(); termCtx = null;
     },

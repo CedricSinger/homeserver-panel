@@ -13,9 +13,9 @@ Ein schlankes Web-Panel für einen kleinen Homeserver (z. B. Raspberry Pi) mit D
 - **Übersicht:** Ampel für alles, Kacheln für Dienste, Backup, NAS, Pi-hole und Tailscale, Auslastung des Servers, Hinweise und Schnellzugriff
 - **Dienste:** alle Container des Compose-Projekts mit Status, Logs und Neustart. Nächtliche Prüfung auf neue Images, Updates per Knopfdruck. Vor Updates von Nextcloud/MariaDB wird automatisch ein Datenbank-Dump gezogen.
 - **Backups:** Status des restic-Backups, Verlauf der letzten 14 Tage, Snapshots, Backup jetzt starten, Protokoll, Anleitung zum Wiederherstellen und optional der Status einer Kopie auf einem Windows-PC
-- **Pi-hole (v6):** Statistik, Filter pro Gerät an/aus (über Pi-hole-Gruppen), abonnierte Listen mit Änderungen seit dem letzten Update, empfohlene Listen mit einem Klick, zuletzt blockierte Domains mit „Erlauben“, Filter kurz pausieren
-- **System:** Temperatur, Stromversorgung, Betriebssystem-Updates, NAS-Speicher, Tailscale-Geräte, Neustart/Herunterfahren
-- **Terminal** im Browser (xterm.js über SSH), mit Zusatztasten fürs Handy
+- **Pi-hole (v6):** Statistik, Geräte aus dem Tailnet und dem Heimnetz (z. B. Fire TV) mit Gruppenzuordnung, Gruppen mit eigener Auswahl an Blocklisten und eigenen erlaubten/blockierten Domains, abonnierte Listen mit Änderungen seit dem letzten Update, empfohlene Listen mit einem Klick, zuletzt blockierte Domains mit „Erlauben“, Filter kurz pausieren
+- **System:** Temperatur, Stromversorgung, Betriebssystem-Updates (apt full-upgrade, mit Liste der ausstehenden Pakete und Hinweis, wenn ein Neustart nötig ist), NAS-Speicher, Tailscale-Geräte, Neustart/Herunterfahren
+- **Terminal** im Browser (xterm.js über SSH): am PC Kopieren/Einfügen wie im VS-Code-Terminal (Strg+C/V, Strg+Umschalt+C/V, Rechtsklick), am Handy Zusatztasten für Strg, Esc, Tab, Pfeile, Kopieren und Einfügen
 - **Benachrichtigungen** per [ntfy](https://ntfy.sh) bei neuen Problemen und deren Behebung
 
 ## Wie es funktioniert
@@ -132,7 +132,17 @@ Wird beim ersten Start angelegt und regelmäßig neu eingelesen:
 
 ## Pi-hole nur für bestimmte Geräte
 
-Pi-hole filtert nur Geräte, die es als DNS nutzen. Mit Tailscale lässt sich das elegant auf die eigenen Geräte beschränken: In der Admin-Konsole unter DNS die Tailscale-IP des Servers als **globalen Nameserver** eintragen und „Override DNS servers“ einschalten. Alle anderen Geräte im Haus nutzen weiter den Router. Im Panel lässt sich der Filter dann pro Gerät an- und ausschalten. Das Panel legt dafür in Pi-hole die Gruppe `ungefiltert` an.
+Pi-hole filtert nur Geräte, die es als DNS nutzen. Mit Tailscale lässt sich das elegant auf die eigenen Geräte beschränken: In der Admin-Konsole unter DNS die Tailscale-IP des Servers als **globalen Nameserver** eintragen und „Override DNS servers“ einschalten. Alle anderen Geräte im Haus nutzen weiter den Router.
+
+### Geräte im Heimnetz (z. B. Fire TV)
+
+Geräte ohne Tailscale tragen den Pi direkt als DNS-Server ein. Am Fire TV: Einstellungen → Netzwerk → WLAN vergessen, neu verbinden und unter „Erweitert“ eine feste IP, den Router als Gateway und die LAN-IP des Pi als DNS 1 eintragen. Danach im Panel unter Pi-hole → „Gerät hinzufügen“ diese IP eintragen; Geräte, die Pi-hole schon gesehen hat, werden dort vorgeschlagen.
+
+Damit das klappt, muss Pi-hole Anfragen aus dem Heimnetz annehmen: Port 53 im Compose-File nicht nur an die Tailscale-IP binden, und in Pi-hole unter Einstellungen → DNS „Permit all origins“ wählen (bei Docker im Bridge-Modus ohnehin nötig, im Compose-File `FTLCONF_dns_listeningMode: all`). Die LAN-IP des Pi zeigt das Panel an, wenn der aktuelle `homeserver-helper` installiert ist.
+
+### Gruppen
+
+Jedes Gerät gehört zu einer Pi-hole-Gruppe. Pro Gruppe lässt sich festlegen, welche abonnierten Blocklisten gelten, und es lassen sich eigene Domains blockieren oder erlauben (wahlweise inklusive Subdomains). Geräte, die nicht eingetragen sind, landen in der Gruppe „Standard“ (in Pi-hole `Default`). Neue Gruppen können die Einstellungen einer bestehenden Gruppe übernehmen. Für Geräte ganz ohne Filter legt das Panel bei Bedarf die Gruppe `ungefiltert` an. Ein „Erlauben“ unter „Zuletzt blockiert“ gilt für alle Gruppen.
 
 ## Kopie auf einen Windows-PC
 

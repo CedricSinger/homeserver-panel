@@ -37,6 +37,7 @@ class Host:
         self._conn: Optional[asyncssh.SSHClientConnection] = None
         self._lock = asyncio.Lock()
         self._cache: dict[str, tuple[float, object]] = {}
+        self._gen: dict[str, int] = {}
         self.last_error: Optional[str] = None
 
     async def _connect(self) -> asyncssh.SSHClientConnection:
@@ -93,15 +94,20 @@ class Host:
         now = time.time()
         if ttl and sub in self._cache and now - self._cache[sub][0] < ttl:
             return self._cache[sub][1]
+        gen = self._gen.get(sub, 0)
         rc, out, err = await self.helper(sub, timeout=timeout)
         if rc != 0:
             raise RuntimeError((err or out or f"Exit-Code {rc}").strip()[:400])
         data = json.loads(out)
-        self._cache[sub] = (now, data)
+        # Wurde der Cache währenddessen verworfen (z. B. nach Systemupdates), ist diese Antwort
+        # womöglich veraltet: zurückgeben, aber nicht speichern
+        if self._gen.get(sub, 0) == gen:
+            self._cache[sub] = (now, data)
         return data
 
     def invalidate(self, sub: str) -> None:
         self._cache.pop(sub, None)
+        self._gen[sub] = self._gen.get(sub, 0) + 1
 
     async def helper_stream(self, job: Job, sub: str, timeout: float = 3600) -> int:
         """Helper-Befehl ausführen und Ausgabe live ins Job-Log schreiben."""

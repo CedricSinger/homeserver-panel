@@ -258,7 +258,16 @@ a.notice:hover { color: var(--text); border-color: #3A4250; }
   height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--inset); color: var(--text);
   padding: 0 12px; font-size: 14px; width: 100%; font-family: inherit;
 }
-.input:focus, .btn:focus-visible, a:focus-visible, .switch:focus-visible, .svc-head:focus-visible {
+select.input { color-scheme: dark; padding-right: 8px; }
+.input.select { height: 36px; width: auto; max-width: 150px; padding: 0 6px; font-size: 13px; }
+.icon-btn.sm { width: 36px; height: 36px; border-radius: 10px; }
+.sub-h { margin: 8px 0 0; font-size: 14px; }
+.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.check input { width: 16px; height: 16px; accent-color: var(--accent); }
+.sr-submit { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+details summary { cursor: pointer; color: var(--accent); }
+details p { margin: 8px 0 0; }
+.input:focus, select.input:focus-visible, .btn:focus-visible, a:focus-visible, .switch:focus-visible, .svc-head:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
 
@@ -268,6 +277,13 @@ a.notice:hover { color: var(--text); border-color: #3A4250; }
 .term { flex: 1; background: #000; border: 1px solid var(--border); border-radius: 12px; padding: 6px; overflow: hidden; }
 .keys { display: flex; gap: 6px; overflow-x: auto; }
 .keys button { flex-shrink: 0; height: 40px; min-width: 52px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-family: var(--mono); font-size: 12px; }
+.keys button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.term-hint { display: none; }
+/* Am PC mit Maus und Tastatur: normale Tastenkürzel statt Zusatztasten */
+@media (hover: hover) and (pointer: fine) {
+  .keys { display: none; }
+  .term-hint { display: block; }
+}
 
 /* ---------- Login, Modal, Toasts ---------- */
 .login { position: fixed; inset: 0; z-index: 50; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 20px; }

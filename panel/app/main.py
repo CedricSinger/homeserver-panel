@@ -16,7 +16,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import dockerops, settings
 from .hostops import TerminalSession, ensure_key, host
 from .monitor import monitor
-from .pihole import RECOMMENDED, PiHoleError, pihole
+from .pihole import RECOMMENDED, UNFILTERED_GROUP, PiHoleError, pihole
 from .settings import state
 from .util import jobs
 
@@ -288,17 +288,38 @@ async def pihole_overview():
         )
     except PiHoleError as exc:
         return {"error": str(exc)}
-    filters: dict = {}
+    groups: list = []
+    clients: list = []
+    domains: list = []
+    suggestions: list = []
     try:
-        filters = await pihole.client_filters()
+        groups, clients, domains, suggestions = await asyncio.gather(
+            pihole.groups(), pihole.clients(), pihole.domains(), pihole.client_suggestions()
+        )
     except PiHoleError as exc:
         result["clients_error"] = str(exc)
+    cmap = {c["client"]: c for c in clients}
     devices = []
     ts = snap.get("tailscale") or {}
+    ts_ips = set()
     for d in ts.get("devices", []):
         if not d.get("ip"):
             continue
-        devices.append({**d, "filtered": filters.get(d["ip"], True)})
+        ts_ips.add(d["ip"])
+        c = cmap.get(d["ip"])
+        devices.append({"client": d["ip"], "name": d.get("name") or d["ip"], "online": d.get("online"),
+                        "source": "tailscale", "groups": c["groups"] if c else [0]})
+    for c in clients:
+        if c["client"] in ts_ips:
+            continue
+        name = c["comment"].removesuffix(" (Panel)") or c["name"] or c["client"]
+        devices.append({"client": c["client"], "name": name, "online": None, "source": "manual", "groups": c["groups"]})
+    seen = set(cmap) | ts_ips
+    suggestions = sorted(
+        (s for s in suggestions
+         if s["mac"] not in seen and not any(ip in seen or ip in ("127.0.0.1", "::1") for ip in s["ips"]) and s["ips"]),
+        key=lambda s: -(s["last"] or 0),
+    )[:20]
     known = {r["address"]: r["name"] for r in RECOMMENDED}
     for l in lists:
         if l["address"] in known:
@@ -310,7 +331,8 @@ async def pihole_overview():
     gravity_job = jobs.running("gravity")
     result.update({
         "summary": summary, "blocking": blocking, "lists": lists, "blocked": blocked,
-        "devices": devices, "recommended": recs,
+        "devices": devices, "recommended": recs, "groups": groups, "domains": domains, "suggestions": suggestions,
+        "unfiltered_group": UNFILTERED_GROUP, "lan_ip": (snap.get("host") or {}).get("lan_ip"),
         "gravity_job": gravity_job.to_dict() if gravity_job else None,
     })
     return result
@@ -376,18 +398,141 @@ async def pihole_blocking(body: BlockingBody):
     return {"ok": True}
 
 
+CLIENT_RE = re.compile(r"^[0-9a-fA-F:.]{2,45}(/\d{1,3})?$")
+MAC_RE = re.compile(r"^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$")
+GROUP_RE = re.compile(r"^[\w .+-]{1,40}$")
+DOMAIN_RE = re.compile(r"^(?=.{1,253}$)[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)*$")
+
+
+def check_client(value: str) -> str:
+    value = value.strip()
+    if MAC_RE.match(value):
+        return value.lower().replace("-", ":")
+    if not CLIENT_RE.match(value):
+        raise HTTPException(400, "Bitte eine IP-Adresse (z. B. 192.168.178.40) oder MAC-Adresse angeben")
+    return value
+
+
 class DeviceBody(BaseModel):
-    ip: str
+    client: str
     name: str = ""
-    filtered: bool
+    group: int  # -1 = Gruppe „ungefiltert“ (wird bei Bedarf angelegt)
 
 
 @app.post("/api/pihole/device", dependencies=auth)
 async def pihole_device(body: DeviceBody):
-    if not re.match(r"^[0-9a-fA-F:.]{2,45}$", body.ip):
-        raise HTTPException(400, "Ungültige Adresse")
+    client = check_client(body.client)
+    name = body.name.strip()[:60]
     try:
-        await pihole.set_client_filter(body.ip, body.name or body.ip, body.filtered)
+        gid = await pihole.unfiltered_group_id() if body.group == -1 else body.group
+        await pihole.set_client(client, name or client, [gid])
+    except PiHoleError as exc:
+        raise ph_error(exc)
+    return {"ok": True}
+
+
+@app.delete("/api/pihole/device", dependencies=auth)
+async def pihole_device_delete(client: str):
+    try:
+        await pihole.delete_client(check_client(client))
+    except PiHoleError as exc:
+        raise ph_error(exc)
+    return {"ok": True}
+
+
+class GroupBody(BaseModel):
+    name: str
+    comment: str = ""
+    template: int | None = None
+
+
+def check_group_name(name: str) -> str:
+    name = name.strip()
+    if not GROUP_RE.match(name):
+        raise HTTPException(400, "Name: 1 bis 40 Zeichen, nur Buchstaben, Ziffern, Leerzeichen, - _ . +")
+    return name
+
+
+@app.post("/api/pihole/groups", dependencies=auth)
+async def pihole_group_create(body: GroupBody):
+    try:
+        gid = await pihole.create_group(check_group_name(body.name), body.comment.strip()[:200], body.template)
+    except PiHoleError as exc:
+        raise ph_error(exc)
+    return {"ok": True, "id": gid}
+
+
+@app.put("/api/pihole/groups/{gid}", dependencies=auth)
+async def pihole_group_update(gid: int, body: GroupBody):
+    try:
+        await pihole.update_group(gid, check_group_name(body.name), body.comment.strip()[:200])
+    except PiHoleError as exc:
+        raise ph_error(exc)
+    return {"ok": True}
+
+
+@app.delete("/api/pihole/groups/{gid}", dependencies=auth)
+async def pihole_group_delete(gid: int):
+    try:
+        await pihole.delete_group(gid)
+    except PiHoleError as exc:
+        raise ph_error(exc)
+    return {"ok": True}
+
+
+class GroupListBody(BaseModel):
+    address: str
+    member: bool
+
+
+@app.post("/api/pihole/groups/{gid}/lists", dependencies=auth)
+async def pihole_group_list(gid: int, body: GroupListBody):
+    try:
+        await pihole.set_list_group(body.address, gid, body.member)
+    except PiHoleError as exc:
+        raise ph_error(exc)
+    return {"ok": True}
+
+
+class EntryBody(BaseModel):
+    domain: str
+    action: str  # deny | allow
+    wildcard: bool = False
+    group: int
+
+
+def normalize_domain(raw: str) -> tuple[str, bool]:
+    d = raw.strip().lower()
+    d = re.sub(r"^[a-z]+://", "", d).split("/", 1)[0].split(":", 1)[0].rstrip(".")
+    wildcard = d.startswith("*.")
+    d = d.removeprefix("*.")
+    if not DOMAIN_RE.match(d):
+        raise HTTPException(400, "Ungültige Domain, z. B. werbung.example.com")
+    return d, wildcard
+
+
+@app.post("/api/pihole/domains", dependencies=auth)
+async def pihole_entry_add(body: EntryBody):
+    if body.action not in ("deny", "allow"):
+        raise HTTPException(400, "Unbekannte Aktion")
+    domain, star = normalize_domain(body.domain)
+    if body.wildcard or star:
+        domain, kind = r"(\.|^)" + domain.replace(".", r"\.") + "$", "regex"
+    else:
+        kind = "exact"
+    try:
+        await pihole.add_domain(domain, body.action, kind, [body.group], "Über das Panel hinzugefügt")
+    except PiHoleError as exc:
+        raise ph_error(exc)
+    return {"ok": True}
+
+
+@app.delete("/api/pihole/domains", dependencies=auth)
+async def pihole_entry_delete(domain: str, type: str, kind: str, group: int | None = None):  # noqa: A002
+    if type not in ("deny", "allow") or kind not in ("exact", "regex"):
+        raise HTTPException(400, "Ungültiger Eintrag")
+    try:
+        await pihole.remove_domain(domain, type, kind, group)
     except PiHoleError as exc:
         raise ph_error(exc)
     return {"ok": True}
@@ -410,16 +555,40 @@ async def system():
 @app.post("/api/system/apt", dependencies=auth)
 async def system_apt(upgrade: bool = False):
     async def run(job):
-        rc = await host.helper_stream(job, "apt-update", timeout=900)
-        if rc != 0:
-            raise RuntimeError("apt-get update fehlgeschlagen")
-        if upgrade:
-            rc = await host.helper_stream(job, "apt-upgrade", timeout=3600)
+        try:
+            rc = await host.helper_stream(job, "apt-update", timeout=900)
             if rc != 0:
-                raise RuntimeError("apt-get upgrade fehlgeschlagen")
-        host.invalidate("apt-status")
-        monitor.updated = 0
-        return "Systemupdates installiert" if upgrade else "Paketlisten aktualisiert"
+                raise RuntimeError("apt-get update fehlgeschlagen")
+            if upgrade:
+                rc = await host.helper_stream(job, "apt-upgrade", timeout=3600)
+                if rc != 0:
+                    raise RuntimeError("apt-get full-upgrade fehlgeschlagen")
+        finally:
+            # Status auch nach einem Fehler neu einlesen, es kann ja schon etwas installiert worden sein
+            host.invalidate("apt-status")
+            host.invalidate("status")
+            snap = await monitor.force_refresh()
+        apt = snap.get("apt") or {}
+        job.log("")
+        if not apt:
+            job.log("Updatestatus konnte nicht neu gelesen werden.")
+        elif apt.get("upgradable"):
+            job.log(f"Noch ausstehend ({apt['upgradable']}): {', '.join(apt.get('packages') or [])}")
+        else:
+            job.log("Keine Updates mehr ausstehend.")
+        if apt.get("held"):
+            job.log(f"Gesperrt (apt-mark hold), werden nicht aktualisiert: {', '.join(apt['held'])}")
+        if apt.get("reboot_required"):
+            job.log("Ein Neustart ist nötig, damit Kernel/Firmware-Updates aktiv werden.")
+        if not upgrade:
+            n = apt.get("upgradable") or 0
+            return f"{n} Systemupdate{'s' if n != 1 else ''} verfügbar" if n else "System ist aktuell"
+        msg = "Systemupdates installiert"
+        if apt.get("upgradable"):
+            msg += f", {apt['upgradable']} noch ausstehend (siehe Protokoll)"
+        if apt.get("reboot_required"):
+            msg += " · Neustart nötig"
+        return msg
 
     title = "Systemupdates installieren" if upgrade else "Nach Systemupdates suchen"
     return job_response(jobs.start(title, "apt", run))

@@ -101,6 +101,12 @@ class Monitor:
                     await self.refresh()
         return self.snapshot
 
+    async def force_refresh(self) -> dict:
+        """Sofort neu einlesen; wartet eine gerade laufende Aktualisierung ab, damit sie nichts Veraltetes hinterlässt."""
+        async with self._lock:
+            await self.refresh()
+        return self.snapshot
+
     async def _safe(self, coro, default=None):
         try:
             return await coro, None
@@ -187,6 +193,11 @@ class Monitor:
             alerts.append({"key": "updates", "level": "info", "title": f"{n_upd} Update(s) verfügbar", "detail": ", ".join(names), "view": "dienste"})
         if apt and apt.get("security"):
             alerts.append({"key": "apt", "level": "info", "title": f"{apt['security']} Sicherheitsupdates für den Pi", "detail": f"insgesamt {apt['upgradable']} Pakete", "view": "system"})
+        if apt and apt.get("reboot_required"):
+            detail = "nach Systemupdates"
+            if apt.get("kernel_installed") and apt.get("kernel_installed") != apt.get("kernel_running"):
+                detail = f"Kernel {apt['kernel_installed']} ist installiert, läuft aber noch {apt['kernel_running']}"
+            alerts.append({"key": "reboot", "level": "info", "title": "Pi-Neustart nötig", "detail": detail, "view": "system"})
         if ph_err:
             alerts.append({"key": "pihole", "level": "warn", "title": "Pi-hole-Schnittstelle nicht erreichbar", "detail": ph_err[:200], "view": "pihole"})
 
