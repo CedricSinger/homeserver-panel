@@ -12,8 +12,9 @@ from .util import Job, run_cmd, stream_cmd
 
 def config_error() -> str | None:
     if not settings.COMPOSE_DIR:
-        return ("HOMESERVER_DIR fehlt: den Compose-Ordner in dessen .env eintragen (z. B. HOMESERVER_DIR=/home/BENUTZER/docker) "
-                "und das Panel neu erstellen: docker compose up -d panel")
+        return ('Compose-Ordner unbekannt: im panel-Block der docker-compose.yml fehlt COMPOSE_DIR '
+                '(z. B. COMPOSE_DIR: "${HOMESERVER_DIR}" mit HOMESERVER_DIR=/home/BENUTZER/docker in der .env). '
+                "Danach das Panel neu erstellen: docker compose up -d panel")
     if not Path(settings.COMPOSE_DIR).is_dir():
         return f"Compose-Ordner {settings.COMPOSE_DIR} ist im Panel-Container nicht eingebunden (volumes im panel-Block prüfen)"
     return None
@@ -31,6 +32,11 @@ def compose_args(*extra: str) -> list[str]:
 
 _stats_cache: tuple[float, dict] = (0.0, {})
 _config_cache: tuple[float, dict] = (0.0, {})
+
+
+def invalidate_config() -> None:
+    global _config_cache
+    _config_cache = (0.0, {})
 
 
 async def compose_config() -> dict:

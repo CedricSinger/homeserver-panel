@@ -43,8 +43,9 @@ class Host:
     @staticmethod
     def config_error() -> Optional[str]:
         if settings.HOST_MODE != "local" and not settings.HOST_SSH_USER:
-            return (f"HOST_USER fehlt: in {settings.COMPOSE_DIR or 'deinem Compose-Ordner'}/.env eintragen (HOST_USER=dein-benutzer-auf-dem-pi) "
-                    "und das Panel neu erstellen: docker compose up -d panel")
+            return ('SSH-Benutzer unbekannt: im panel-Block der docker-compose.yml fehlt HOST_SSH_USER '
+                    '(z. B. HOST_SSH_USER: "${HOST_USER}" mit HOST_USER=dein-benutzer in der .env). '
+                    "Danach das Panel neu erstellen: docker compose up -d panel")
         return None
 
     async def _connect(self) -> asyncssh.SSHClientConnection:
@@ -125,9 +126,9 @@ class Host:
         """Helper-Befehl ausführen und Ausgabe live ins Job-Log schreiben."""
         return await self.stream(job, self.helper_cmd(sub), timeout=timeout)
 
-    async def stream(self, job: Job, command: str, timeout: float = 3600) -> int:
+    async def stream(self, job: Job, command: str, timeout: float = 3600, label: str | None = None) -> int:
         """Befehl als SSH-Benutzer auf dem Host ausführen und Ausgabe live ins Job-Log schreiben."""
-        job.log(f"$ {command}")
+        job.log(f"$ {label or command}")
         if settings.HOST_MODE == "local":
             proc = await asyncio.create_subprocess_exec(
                 "bash", "-c", command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT

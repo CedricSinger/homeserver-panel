@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0E1116">
+<meta name="theme-color" content="#07090D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Homeserver</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icons/icon-192.png">
-<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <div id="app">
   <aside class="sidebar" aria-label="Navigation">
-    <div class="brand"><span class="brand-mark">H</span><span>Homeserver</span></div>
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span>Homeserver</span></div>
     <nav class="side-nav" id="side-nav"></nav>
     <button class="side-logout" id="logout" type="button">Abmelden</button>
   </aside>
@@ -24,7 +24,7 @@
 
 <div id="login" class="login" hidden>
   <form id="login-form" class="login-card">
-    <span class="brand-mark big">H</span>
+    <span class="brand-mark big" aria-hidden="true"></span>
     <h1>Homeserver</h1>
     <label for="login-pw">Passwort</label>
     <input id="login-pw" type="password" autocomplete="current-password" required>

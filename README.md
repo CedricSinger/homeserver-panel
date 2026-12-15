@@ -15,7 +15,7 @@ Ein schlankes Web-Panel für einen kleinen Homeserver (z. B. Raspberry Pi) mit D
 - **Backups:** Status des restic-Backups, Verlauf der letzten 14 Tage, Snapshots, Backup jetzt starten, Protokoll, Anleitung zum Wiederherstellen und optional der Status einer Kopie auf einem Windows-PC
 - **Pi-hole (v6):** Statistik, Geräte aus dem Tailnet und dem Heimnetz (z. B. Fire TV) mit Gruppenzuordnung, Gruppen mit eigener Auswahl an Blocklisten und eigenen erlaubten/blockierten Domains, abonnierte Listen mit Änderungen seit dem letzten Update, empfohlene Listen mit einem Klick, zuletzt blockierte Domains mit „Erlauben“, Filter kurz pausieren
 - **System:** Temperatur, Stromversorgung, Betriebssystem-Updates (apt full-upgrade, mit Liste der ausstehenden Pakete und Hinweis, wenn ein Neustart nötig ist), NAS-Speicher, Tailscale-Geräte, Neustart/Herunterfahren
-- **Panel aktualisieren:** Git-Stand des Klons auf dem Pi, Pullen und Panel neu bauen per Knopfdruck, Hinweis auf veraltete Host-Skripte
+- **Aktualisieren per Knopf:** neue Commits auf GitHub sehen und mit einem Klick alles übernehmen: Panel, Host-Helper, Backup-Skript und Timer
 - **Terminal** im Browser (xterm.js über SSH): am PC Kopieren/Einfügen wie im VS-Code-Terminal (Strg+C/V, Strg+Umschalt+C/V, Rechtsklick), am Handy Zusatztasten für Strg, Esc, Tab, Pfeile, Kopieren und Einfügen
 - **Benachrichtigungen** per [ntfy](https://ntfy.sh) bei neuen Problemen und deren Behebung
 
@@ -55,21 +55,21 @@ Im Folgenden ist `~/docker` der Ordner mit deiner `docker-compose.yml`. Pass Pfa
 
 **1. Panel in den Compose-Ordner kopieren**
 ```bash
-git clone https://github.com/CedricSinger/homeserver-panel.git ~/homeserver-panel
-cp -r ~/homeserver-panel/panel ~/docker/
+sudo git clone https://github.com/CedricSinger/homeserver-panel.git /opt/homeserver-panel
+cp -r /opt/homeserver-panel/panel ~/docker/
 echo "panel/data/" >> ~/docker/.gitignore
 ```
 
 **2. Helper und sudo-Regel installieren**
 ```bash
-cd ~/homeserver-panel
-sudo apt install -y jq sqlite3 rsync restic
+cd /opt/homeserver-panel
+sudo apt install -y git jq sqlite3 rsync restic
 sudo install -o root -g root -m 0755 host/homeserver-helper /usr/local/sbin/homeserver-helper
 sed "s/DEINBENUTZER/$USER/" host/homeserver-helper.sudoers.example | sudo tee /etc/sudoers.d/homeserver-helper >/dev/null
 sudo chmod 0440 /etc/sudoers.d/homeserver-helper && sudo visudo -cf /etc/sudoers.d/homeserver-helper
 sudo homeserver-helper status
 ```
-Liegt deine Netzwerkfreigabe nicht unter `/mnt/nas`, leg `/etc/homeserver/helper.conf` mit `NAS_MOUNT="/dein/pfad"` an.
+Liegt deine Netzwerkfreigabe nicht unter `/mnt/nas`, leg `/etc/homeserver/helper.conf` mit `NAS_MOUNT="/dein/pfad"` an. Der Klon unter `/opt/homeserver-panel` gehört bewusst root: Aus ihm installiert der Helper beim Aktualisieren Dateien als root (anderer Ort: `REPO_DIR="/pfad"` in derselben Datei).
 
 **3. Backup einrichten** (optional, aber empfohlen)
 ```bash
@@ -161,23 +161,71 @@ Damit das Panel den Status anzeigt, muss `PC_REPORT_TOKEN` in `.env` gesetzt sei
 
 ## Aktualisieren
 
-**Im Panel:** Unter System → „Panel-Code (Git)“ siehst du, ob es neue Commits gibt, mit welchem Stand das Panel läuft und ob der Host-Helper oder das Backup-Skript veraltet sind.
+Gedacht ist: Code am PC bearbeiten, nach GitHub pushen, auf dem Pi per Knopf übernehmen.
 
-- **Pullen** holt die neuen Commits in den Klon (`git pull --ff-only` als dein Benutzer). Hast du auf dem Pi lokal etwas im Repo geändert, bricht das sauber ab.
-- **Übernehmen und neu bauen** kopiert `panel/` in den Compose-Ordner (`panel/data` bleibt unberührt), baut das Image und startet das Panel neu. Die Seite lädt danach von selbst neu.
-- **Helper und Backup-Skript** laufen als root und werden deshalb nie automatisch installiert. Ist einer veraltet, zeigt das Panel den passenden `sudo install …`-Befehl zum Kopieren an.
+**Im Panel** unter System → „Code-Stand (GitHub)“ siehst du neue Commits und mit welchem Stand das Panel läuft. **Alles aktualisieren**
 
-Liegt der Klon nicht unter `~/homeserver-panel`, setz `PANEL_REPO_DIR` in der `.env` (Pfad auf dem Host).
+1. holt über den Helper (als root) den Stand von GitHub in `/opt/homeserver-panel`,
+2. installiert geänderte Host-Dateien: Helper, und falls eingerichtet Backup-Skript, Backup-Dienst und -Timer (danach `systemctl daemon-reload`),
+3. holt das Konfig-Repo, falls der Compose-Ordner eins ist (siehe unten), und wendet die Änderungen an,
+4. kopiert `panel/` in den Compose-Ordner (`panel/data` bleibt unberührt), baut das Image und startet das Panel neu, sofern sich etwas geändert hat. Die Seite lädt danach von selbst neu.
+
+Als root wird dabei nur installiert, was auf GitHub steht: Der Helper holt in einen Klon, der root gehört, und verweigert einen Klon, der jemand anderem gehört. Nicht angefasst werden `backup.conf`, `.env` und die sudo-Regel. Backup-Dienst und -Timer werden nur ersetzt, wenn der Dienst schon auf `/usr/local/sbin/homeserver-backup` zeigt; eine eigene Einrichtung bleibt, wie sie ist.
+
+### Eigenes Konfig-Repo
+
+Deine `docker-compose.yml`, das Caddyfile usw. können in einem eigenen (gern privaten) Repo liegen, das auf dem Pi direkt der Compose-Ordner ist (z. B. `~/docker`). Das Panel erkennt das und zeigt es unter „Code-Stand“ mit an. **Alles aktualisieren** spult es dann als dein Benutzer vor (`git merge --ff-only`, nie ein Merge mit lokalen Änderungen) und wendet nur an, was sich geändert hat:
+
+- geänderte Dienst-Definition (auch über die `.env`) oder neuer Dienst → `docker compose up -d` für genau diese Dienste,
+- geänderte Datei im Build-Ordner eines Dienstes (z. B. `caddy/Dockerfile`) → neu bauen und neu erstellen,
+- geänderte eingebundene Datei (z. B. `caddy/Caddyfile`) → Dienst neu starten,
+- geänderter panel-Block → das Panel wird neu erstellt,
+- entfernte Dienste laufen weiter, das Protokoll nennt den Befehl zum Aufräumen.
+
+`panel/` gehört **nicht** in das Konfig-Repo, der Code kommt aus diesem Repo. In der `.gitignore` des Konfig-Repos also `panel/` eintragen (deckt auch `panel/data` ab).
+
+**Zugriff auf ein privates Repo:** Der Pi braucht einen Deploy-Key mit reinem Lesezugriff. Einmal auf dem Pi:
+
+```bash
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/konfig_deploy -C "pi deploy key"
+cat ~/.ssh/konfig_deploy.pub     # auf GitHub: Repo → Settings → Deploy keys → Add (ohne Schreibzugriff)
+cat >> ~/.ssh/config <<'EOF'
+Host github-konfig
+  HostName github.com
+  User git
+  IdentityFile ~/.ssh/konfig_deploy
+  IdentitiesOnly yes
+EOF
+cd ~/docker && git remote set-url origin git@github-konfig:BENUTZER/REPO.git
+git fetch                        # einmal von Hand, bestätigt den GitHub-Hostschlüssel
+```
+
+Mit einem Deploy-Key kann der Pi nur lesen. Pushen geht dann von dort nicht mehr, Änderungen machst du am PC.
+
+**panel/ war schon im Konfig-Repo?** Am PC im Konfig-Repo `git rm -r --cached panel`, `panel/` in die `.gitignore`, committen und pushen. Ein normales Vorspulen scheitert auf dem Pi dann einmalig, weil die Kopie dort von Git noch als geändert gilt. Das Panel zeigt dafür diese Befehle an (die Dateien in `panel/` bleiben erhalten, lokale Änderungen an anderen verfolgten Dateien werden durch den GitHub-Stand ersetzt, also vorher `git diff` ansehen):
+
+```bash
+cd ~/docker
+git fetch
+git reset -q @{u}
+git checkout -- .
+git status --short
+```
 
 **Von Hand:**
 ```bash
-cd ~/homeserver-panel && git pull
-cp -r panel/app panel/static panel/Dockerfile panel/requirements.txt ~/docker/panel/
-git rev-parse HEAD > ~/docker/panel/app/VERSION    # optional: damit das Panel seinen Stand kennt
-# nur wenn sich host/homeserver-helper geändert hat:
-sudo install -o root -g root -m 0755 host/homeserver-helper /usr/local/sbin/homeserver-helper
-cd ~/docker && sudo docker compose up -d --build panel
+sudo homeserver-helper update                                 # holen + Host-Dateien installieren
+cp -r /opt/homeserver-panel/panel/{app,static,Dockerfile,requirements.txt} ~/docker/panel/
+git -c safe.directory='*' -C /opt/homeserver-panel rev-parse HEAD > ~/docker/panel/app/VERSION
+cd ~/docker && sudo docker compose up -d --build panel        # nicht im Terminal des Panels ausführen
 ```
+
+**Umstieg von einem Klon in deinem Home-Ordner** (ältere Installationen):
+```bash
+sudo git clone https://github.com/CedricSinger/homeserver-panel.git /opt/homeserver-panel
+sudo install -o root -g root -m 0755 /opt/homeserver-panel/host/homeserver-helper /usr/local/sbin/homeserver-helper
+```
+Danach geht alles Weitere über den Knopf; der alte Klon kann weg.
 
 ## Fehlersuche
 

@@ -1,15 +1,16 @@
 :root {
-  --bg: #0E1116;
-  --surface: #161A21;
-  --surface-2: #1C212A;
-  --inset: #0B0D11;
-  --border: #262C36;
-  --border-soft: #222731;
+  --bg: #07090D;
+  --surface: #10131A;
+  --surface-2: #161A22;
+  --inset: #05070A;
+  --border: #1F2530;
+  --border-soft: #1A1F28;
   --text: #E6E9EE;
   --muted: #9AA4B2;
   --dim: #8B95A3;
-  --accent: #7DD3FC;
-  --accent-ink: #06202C;
+  --accent: #1A8CFF;
+  --accent-ink: #02101F;
+  --accent-glow: rgba(26, 140, 255, 0.35);
   --ok: #4ADE80;
   --ok-bg: #13261E;
   --ok-border: #1F4D3A;
@@ -34,7 +35,7 @@ body {
   font-size: 14px; line-height: 1.4; -webkit-font-smoothing: antialiased;
 }
 a { color: var(--accent); text-decoration: none; }
-a:hover { color: #BAE6FD; }
+a:hover { color: #6CB4FF; }
 button { font-family: inherit; }
 [hidden] { display: none !important; }
 .mono { font-family: var(--mono); }
@@ -50,7 +51,7 @@ main { padding: 20px 16px calc(96px + env(safe-area-inset-bottom)); max-width: 1
 .bottom-nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
   height: calc(68px + env(safe-area-inset-bottom)); padding: 0 4px env(safe-area-inset-bottom);
-  background: #12161C; border-top: 1px solid var(--border);
+  background: #0B0E13; border-top: 1px solid var(--border);
   display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 .bottom-nav a {
@@ -65,7 +66,7 @@ main { padding: 20px 16px calc(96px + env(safe-area-inset-bottom)); max-width: 1
   #app { display: flex; }
   .sidebar {
     display: flex; flex-direction: column; gap: 8px; width: 232px; flex-shrink: 0;
-    position: sticky; top: 0; height: 100vh; padding: 20px 12px; border-right: 1px solid var(--border); background: #11151B;
+    position: sticky; top: 0; height: 100vh; padding: 20px 12px; border-right: 1px solid var(--border); background: #0A0D11;
   }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; padding: 4px 8px 16px; }
   .side-nav { display: flex; flex-direction: column; gap: 2px; }
@@ -87,10 +88,18 @@ main { padding: 20px 16px calc(96px + env(safe-area-inset-bottom)); max-width: 1
   height: 40px; cursor: pointer;
 }
 .brand-mark {
-  width: 32px; height: 32px; border-radius: 9px; background: var(--accent); color: var(--accent-ink);
-  display: inline-flex; align-items: center; justify-content: center; font-weight: 800;
+  width: 42px; height: 42px; border-radius: 11px; flex-shrink: 0;
+  border: 1.5px solid var(--accent); background: var(--inset);
+  box-shadow: 0 0 10px var(--accent-glow), inset 0 0 8px rgba(26, 140, 255, 0.12);
+  display: inline-flex; align-items: center; justify-content: center;
 }
-.brand-mark.big { width: 56px; height: 56px; border-radius: 16px; font-size: 26px; }
+/* Linien des Logos als Maske, Farbe kommt aus --accent */
+.brand-mark::before {
+  content: ""; width: 82%; height: 82%; background: var(--accent);
+  -webkit-mask: url(/icons/logo-mask.png) center / contain no-repeat;
+  mask: url(/icons/logo-mask.png) center / contain no-repeat;
+}
+.brand-mark.big { width: 84px; height: 84px; border-radius: 20px; border-width: 2px; }
 
 /* ---------- Seitenkopf ---------- */
 .page-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
@@ -187,7 +196,13 @@ a.notice:hover { color: var(--text); border-color: #3A4250; }
   color: var(--text); font-size: 13px; font-weight: 500; padding: 6px; text-align: center;
 }
 .links a:hover { border-color: #3A4250; }
-.links .badge { width: 28px; height: 28px; border-radius: 8px; color: var(--bg); font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.links .badge {
+  --c: var(--accent);
+  width: 42px; height: 42px; border-radius: 11px; color: var(--c); font-weight: 700; font-size: 18px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--inset); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--c) 25%, transparent);
+}
 
 /* ---------- Buttons ---------- */
 .btn {
@@ -215,6 +230,18 @@ a.notice:hover { color: var(--text); border-color: #3A4250; }
 .svc-head {
   width: 100%; background: none; border: 0; color: inherit; text-align: left; padding: 12px 14px; min-height: 60px;
   display: flex; align-items: center; gap: 12px; cursor: pointer;
+}
+.svc-badge {
+  --c: var(--accent); position: relative; flex-shrink: 0;
+  width: 38px; height: 38px; border-radius: 10px; color: var(--c);
+  display: flex; align-items: center; justify-content: center;
+  background: var(--inset); border: 1px solid color-mix(in srgb, var(--c) 50%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--c) 22%, transparent);
+}
+.svc-badge .dot { position: absolute; right: -3px; bottom: -3px; width: 11px; height: 11px; border: 2px solid var(--surface); box-sizing: content-box; }
+.svc-badge .logo-mask, .links .badge .logo-mask {
+  width: 80%; height: 80%; background: currentColor;
+  -webkit-mask: url(/icons/logo-mask.png) center / contain no-repeat; mask: url(/icons/logo-mask.png) center / contain no-repeat;
 }
 .svc-head .name { display: block; font-size: 15px; font-weight: 600; }
 .svc-head .img { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -314,7 +341,7 @@ details p { margin: 8px 0 0; }
 .toast.ok { border-color: var(--ok-border); }
 
 .empty { color: var(--muted); font-size: 13px; padding: 4px 0; }
-.skeleton { height: 120px; border-radius: var(--radius); background: linear-gradient(90deg, var(--surface) 0%, #1A1F27 50%, var(--surface) 100%); background-size: 200% 100%; animation: sk 1.4s infinite; }
+.skeleton { height: 120px; border-radius: var(--radius); background: linear-gradient(90deg, var(--surface) 0%, #161A22 50%, var(--surface) 100%); background-size: 200% 100%; animation: sk 1.4s infinite; }
 @keyframes sk { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .spin { animation: rot 1s linear infinite; }
 @keyframes rot { to { transform: rotate(360deg); } }

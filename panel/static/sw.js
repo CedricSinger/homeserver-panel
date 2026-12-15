@@ -1,6 +1,6 @@
 // Service Worker: hält nur die Oberfläche vor, Daten kommen immer live vom Server.
-const CACHE = 'homeserver-shell-v1';
-const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/manifest.webmanifest', '/icons/icon-192.png'];
+const CACHE = 'homeserver-shell-v2';
+const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/logo-mask.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

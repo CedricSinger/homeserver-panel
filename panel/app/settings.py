@@ -23,8 +23,6 @@ HOST_SSH_HOST = ENV("HOST_SSH_HOST", "host.docker.internal")
 HOST_SSH_USER = (ENV("HOST_SSH_USER") or "").strip()
 HOST_SSH_PORT = int(ENV("HOST_SSH_PORT", "22"))
 HELPER = ENV("HELPER", "/usr/local/sbin/homeserver-helper")
-# Git-Klon dieses Repos auf dem Host (Pfad auf dem Host, ~ = Home des SSH-Benutzers)
-REPO_DIR = ENV("PANEL_REPO_DIR") or "~/homeserver-panel"
 BACKUP_SCRIPT = ENV("BACKUP_SCRIPT", "/usr/local/sbin/homeserver-backup")
 
 PIHOLE_URL = ENV("PIHOLE_URL", "http://pihole").rstrip("/")

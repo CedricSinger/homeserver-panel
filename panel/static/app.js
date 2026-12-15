@@ -22,6 +22,70 @@ const ICON = {
   spin: '<path d="M21 12a9 9 0 1 1-9-9"/>',
 };
 
+/* Symbole für Schnellzugriff und Dienste (eigene, vereinfachte Zeichnungen) */
+const BRAND = {
+  nextcloud: { color: '#0082C9', body:
+    '<circle cx="12" cy="12" r="4.3" stroke-width="2.4"/><circle cx="3.9" cy="12" r="2.2" stroke-width="1.8"/><circle cx="20.1" cy="12" r="2.2" stroke-width="1.8"/>' },
+  vault: { color: '#2F7BFF', body:
+    '<path d="M4.5 3.5h15v8c0 4.6-3.4 7.6-7.5 9.5-4.1-1.9-7.5-4.9-7.5-9.5z" stroke-width="1.8"/>' +
+    '<path d="M12 6.5h4.5v5c0 2.6-1.8 4.6-4.5 6z" fill="currentColor" stroke="none"/>' },
+  blackhole: { color: '#B57BFF', body:
+    '<circle cx="12" cy="12" r="11" fill="url(#bh-glow)" stroke="none"/>' +
+    '<path d="M14.20 12.00 L14.40 12.51 L14.45 13.09 L14.34 13.70 L14.07 14.30 L13.65 14.86 L13.08 15.32 L12.39 15.66 L11.59 15.85 L10.74 15.86 L9.88 15.68 L9.04 15.29 L8.27 14.71 L7.62 13.95 L7.14 13.03 L6.85 12.00 L6.79 10.89 L6.98 9.76 L7.41 8.66 L8.09 7.65 L8.99 6.79 L10.09 6.11 L11.33 5.67 L12.68 5.50 L14.07 5.63 L15.43 6.05 L16.71 6.77 L17.83 7.77 L18.73 9.00 L19.37 10.43 L19.70 12.00 L19.70 13.64 L19.34 15.27 L18.63 16.82 L17.59 18.21 L16.26 19.38 L14.68 20.26 L12.92 20.80 L11.06 20.96 L9.17 20.72 L7.34 20.08 L5.65 19.05 L4.19 17.67 L3.04 15.99 L2.25 14.07 L1.87 12.00 L1.94 9.86 L2.46 7.75 L3.42 5.77" stroke-width="1.8"/>' +
+    '<path d="M9.80 12.00 L9.60 11.49 L9.55 10.91 L9.66 10.30 L9.93 9.70 L10.35 9.14 L10.92 8.68 L11.61 8.34 L12.41 8.15 L13.26 8.14 L14.12 8.32 L14.96 8.71 L15.73 9.29 L16.38 10.05 L16.86 10.97 L17.15 12.00 L17.21 13.11 L17.02 14.24 L16.59 15.34 L15.91 16.35 L15.01 17.21 L13.91 17.89 L12.67 18.33 L11.32 18.50 L9.93 18.37 L8.57 17.95 L7.29 17.23 L6.17 16.23 L5.27 15.00 L4.63 13.57 L4.30 12.00 L4.30 10.36 L4.66 8.73 L5.37 7.18 L6.41 5.79 L7.74 4.62 L9.32 3.74 L11.08 3.20 L12.94 3.04 L14.83 3.28 L16.66 3.92 L18.35 4.95 L19.81 6.33 L20.96 8.01 L21.75 9.93 L22.13 12.00 L22.06 14.14 L21.54 16.25 L20.58 18.23" stroke-width="1.8" opacity="0.8"/>' +
+    '<circle cx="12" cy="12" r="2.6" fill="#000" stroke="#D9B8FF" stroke-width="0.8"/>' },
+  disk: { color: '#A9B4C4', body:
+    '<rect x="4" y="2.5" width="16" height="19" rx="2.2" stroke-width="1.6"/><circle cx="12" cy="10" r="4.6" stroke-width="1.4"/>' +
+    '<circle cx="12" cy="10" r="1.1" fill="currentColor" stroke="none"/><path d="M15.8 17.8l-3.2-6.6" stroke-width="1.5"/>' +
+    '<circle cx="15.8" cy="17.8" r="1" fill="currentColor" stroke="none"/><path d="M6.5 18.5h2.5" stroke-width="1.4"/>' },
+  gauge: { color: '#4C9BFF', body:
+    '<path d="M4.6 17.5a8.5 8.5 0 1 1 14.8 0" stroke-width="1.8"/><path d="M12 13.2l4.2-4.6" stroke-width="2"/>' +
+    '<circle cx="12" cy="13.5" r="1.6" fill="currentColor" stroke="none"/><path d="M7.2 9.2l.9.7M12 5.6v1.1M16.8 9.2l-.9.7" stroke-width="1.4"/>' },
+  database: { color: '#C9A27E', body:
+    '<ellipse cx="12" cy="5.5" rx="7.5" ry="2.8" stroke-width="1.7"/><path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13" stroke-width="1.7"/>' +
+    '<path d="M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8" stroke-width="1.5"/>' },
+  stack: { color: '#E5483B', body:
+    '<path d="M12 3.5l8.5 4-8.5 4-8.5-4z" stroke-width="1.7"/><path d="M3.5 12l8.5 4 8.5-4" stroke-width="1.7"/><path d="M3.5 16.5l8.5 4 8.5-4" stroke-width="1.7"/>' },
+  lock: { color: '#2FBF71', body:
+    '<rect x="4.5" y="10.5" width="15" height="10.5" rx="2.2" stroke-width="1.8"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" stroke-width="1.8"/>' +
+    '<circle cx="12" cy="15.3" r="1.4" fill="currentColor" stroke="none"/><path d="M12 16.5v1.8" stroke-width="1.6"/>' },
+  couch: { color: '#E8484A', body:
+    '<path d="M6 11V8a2.5 2.5 0 0 1 2.5-2.5h7A2.5 2.5 0 0 1 18 8v3" stroke-width="1.7"/>' +
+    '<path d="M3.5 12.5a2 2 0 0 1 4 0v1.5h9v-1.5a2 2 0 0 1 4 0V18h-17z" stroke-width="1.7"/><path d="M5.5 18v2M18.5 18v2" stroke-width="1.7"/>' },
+  box: { color: '#8B95A3', body: ICON.box },
+};
+const BRAND_DEFS = '<defs><radialGradient id="bh-glow"><stop offset="0.15" stop-color="#7C3AED" stop-opacity="0.7"/><stop offset="1" stop-color="#7C3AED" stop-opacity="0"/></radialGradient></defs>';
+/* Reihenfolge zählt: Datenbank und Redis vor Nextcloud, sonst bekäme nextcloud_db das Nextcloud-Symbol */
+const BRAND_RULES = [
+  [/mariadb|mysql|postgres/i, 'database'],
+  [/redis|valkey/i, 'stack'],
+  [/nextcloud/i, 'nextcloud'],
+  [/vault|bitwarden/i, 'vault'],
+  [/pi-?hole/i, 'blackhole'],
+  [/caddy|traefik|nginx/i, 'lock'],
+  [/couch/i, 'couch'],
+  [/\bnas\b|synology|diskstation|truenas|openmediavault|\bomv\b/i, 'disk'],
+  [/cockpit|:9090\b/i, 'gauge'],
+];
+const brandFor = (...texts) => {
+  const hit = BRAND_RULES.find(([re]) => texts.some((t) => re.test(t || '')));
+  return hit ? BRAND[hit[1]] : null;
+};
+const brandSvg = (b, size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${BRAND_DEFS}${b.body}</svg>`;
+const BADGE_COLORS = ['#1A8CFF', '#A5B4FC', '#F9A8D4', '#FCD34D', '#C4B5FD', '#86EFAC'];
+function linkBadge(l, i) {
+  const hit = brandFor(l.name, l.url);
+  const color = hit ? hit.color : BADGE_COLORS[i % BADGE_COLORS.length];
+  const inner = hit ? brandSvg(hit, 26) : esc((l.name || '?')[0].toUpperCase());
+  return `<span class="badge" style="--c:${color}">${inner}</span>`;
+}
+/* Dienst: Symbol mit Statuspunkt in der Ecke; das Panel selbst bekommt das Himbeer-Logo */
+function serviceBadge(s, dot) {
+  const inner = s.self ? '<span class="logo-mask"></span>' : brandSvg(brandFor(s.service, s.image) || BRAND.box, 22);
+  const color = s.self ? 'var(--accent)' : (brandFor(s.service, s.image) || BRAND.box).color;
+  return `<span class="svc-badge" style="--c:${color}">${inner}<span class="dot ${dot}"></span></span>`;
+}
+
 const ROUTES = [
   { id: '', label: 'Übersicht', icon: 'home' },
   { id: 'dienste', label: 'Dienste', icon: 'box' },
@@ -336,9 +400,8 @@ views[''] = {
       <a class="notice ${levelClass(a.level)}" href="#/${esc(a.view)}">
         <div><div class="t">${esc(a.title)}</div>${a.detail ? `<div class="d">${esc(a.detail)}</div>` : ''}</div>
         <span class="go">Ansehen</span></a>`).join('');
-    const colors = ['#7DD3FC', '#A5B4FC', '#F9A8D4', '#FCD34D', '#C4B5FD', '#86EFAC'];
     const links = (d.links || []).map((l, i) => `
-      <a href="${esc(l.url)}" target="_blank" rel="noopener"><span class="badge" style="background:${colors[i % colors.length]}">${esc((l.name || '?')[0])}</span>${esc(l.name)}</a>`).join('');
+      <a href="${esc(l.url)}" target="_blank" rel="noopener">${linkBadge(l, i)}${esc(l.name)}</a>`).join('');
 
     return `${head(ts && ts.self && ts.self.name ? `${ts.self.name} · aktualisiert ${ago(d.time)}` : 'Homeserver', 'Übersicht')}
       <div class="stack">
@@ -378,7 +441,7 @@ views.dienste = {
       const dot = !running ? 'error' : s.health === 'unhealthy' ? 'warn' : s.update ? 'warn' : 'ok';
       return `<div class="svc">
         <button class="svc-head" data-action="toggle" data-name="${esc(s.name)}" aria-expanded="${open}">
-          <span class="dot big ${dot}"></span>
+          ${serviceBadge(s, dot)}
           <span class="grow"><span class="name">${esc(s.label)}</span><span class="img">${esc(s.image)}</span></span>
           ${s.update ? '<span class="pill warn">Update</span>' : ''}
           ${!s.updatable && !s.self ? '<span class="pill muted">eigener Build</span>' : ''}
@@ -407,7 +470,7 @@ views.dienste = {
         <div class="small dim">${d.updates_checked ? `Zuletzt geprüft ${when(d.updates_checked)}` : 'Noch nicht nach Updates gesucht'} · automatisch jede Nacht</div>
         ${jobsHtml}
         ${items || '<div class="empty">Keine Container gefunden.</div>'}
-        <div class="small dim">Vor Updates von Nextcloud oder MariaDB wird automatisch ein Datenbank-Dump gezogen. Eigene Builds (Caddy) werden hier nicht aktualisiert, das Panel selbst unter System → Panel-Code.</div>
+        <div class="small dim">Vor Updates von Nextcloud oder MariaDB wird automatisch ein Datenbank-Dump gezogen. Eigene Builds (Caddy) werden hier nicht aktualisiert, das Panel selbst unter System → Code-Stand.</div>
       </div>`;
   },
   after() {
@@ -978,8 +1041,8 @@ views.system = {
     const nasLink = (d.links || []).find((l) => /nas/i.test(l.name));
     const hostErr = h.error ? `<div class="notice error"><div style="min-width:0"><div class="t">Pi per SSH nicht erreichbar</div>
         <div class="d">${esc(h.error)}</div>
-        ${/HOST_USER fehlt/.test(h.error) ? '' : `<div class="d" style="margin-top:8px">Das Panel meldet sich als <span class="mono">${esc(d.host_user || '?')}</span> an (HOST_USER in der .env im Compose-Ordner). Stimmt der Benutzername nicht, dort korrigieren und das Panel neu erstellen: <span class="mono">docker compose up -d panel</span>.</div>`}
-        ${d.pub && !/HOST_USER fehlt/.test(h.error) ? `<div class="d" style="margin-top:8px">Stimmt der Name, einmal auf dem Pi ausführen, damit das Panel sich verbinden darf:</div><pre class="logbox" style="margin-top:6px">echo '${esc(d.pub.pubkey)}' >> ~/.ssh/authorized_keys</pre>` : ''}
+        ${/SSH-Benutzer unbekannt/.test(h.error) ? '' : `<div class="d" style="margin-top:8px">Das Panel meldet sich als <span class="mono">${esc(d.host_user || '?')}</span> an (HOST_USER in der .env im Compose-Ordner). Stimmt der Benutzername nicht, dort korrigieren und das Panel neu erstellen: <span class="mono">docker compose up -d panel</span>.</div>`}
+        ${d.pub && !/SSH-Benutzer unbekannt/.test(h.error) ? `<div class="d" style="margin-top:8px">Stimmt der Name, einmal auf dem Pi ausführen, damit das Panel sich verbinden darf:</div><pre class="logbox" style="margin-top:6px">echo '${esc(d.pub.pubkey)}' >> ~/.ssh/authorized_keys</pre>` : ''}
       </div></div>` : '';
     const uptime = h.uptime_s ? since(Date.now() - h.uptime_s * 1000) : '–';
     return `${head('Pi, NAS und Netzwerk', 'System')}
@@ -1043,7 +1106,7 @@ views.system = {
       </div>`;
   },
 };
-/* ---------- Panel-Code (Git) ---------- */
+/* ---------- Code-Stand (GitHub) ---------- */
 const shortHash = (h) => (h ? String(h).slice(0, 7) : '–');
 function commitRows(list) {
   return list.map((c) => `<div class="row small">
@@ -1052,75 +1115,112 @@ function commitRows(list) {
 }
 function gitCard(g) {
   if (!g) return '';
+  const title = 'Code-Stand (GitHub)';
   const headRight = g.branch ? `<span class="small mono">${esc(g.branch)}</span>` : '';
+  const cmdBox = (cmds, check = true) => `<pre class="logbox" style="user-select:all">${esc(cmds.join('\n'))}</pre>
+    <div class="btn-row"><button class="btn sm" data-action="copy-cmd" data-cmd="${esc(cmds.join('\n'))}">Befehle kopieren</button>
+    ${check ? '<button class="btn sm" data-action="git-check">Erneut prüfen</button>' : ''}</div>`;
   if (g.error) {
-    return `<div class="card"><div class="card-head"><h2>Panel-Code (Git)</h2>${headRight}</div>
-      <div class="small" style="color:var(--warn-text)">${esc(g.error)}</div></div>`;
+    return `<div class="card"><div class="card-head"><h2>${title}</h2>${headRight}</div>
+      <div class="small" style="color:var(--warn-text)">${esc(g.error)}</div>
+      ${g.setup ? `<div class="small muted">In einer SSH-Sitzung auf dem Pi (einmalig):</div>${cmdBox(g.setup)}` : ''}</div>`;
   }
   let state;
-  if (!g.upstream) state = '<div class="notice"><div><div class="t" style="font-size:13px">Kein Upstream-Branch</div><div class="d">Der Branch folgt keinem Remote-Branch, Pullen geht nicht.</div></div></div>';
+  if (!g.upstream) state = '<div class="notice"><div><div class="t" style="font-size:13px">Kein Upstream-Branch</div><div class="d">Der Klon folgt keinem Branch auf GitHub.</div></div></div>';
   else if (g.behind) {
     state = `<div class="notice warn" style="flex-direction:column;align-items:stretch;gap:8px;padding:10px 12px">
-      <div><div class="t" style="font-size:13px">${g.behind} neue${g.behind === 1 ? 'r' : ''} Commit${g.behind === 1 ? '' : 's'} auf ${esc(g.upstream)}</div></div>
+      <div class="t" style="font-size:13px">${g.behind} neue${g.behind === 1 ? 'r' : ''} Commit${g.behind === 1 ? '' : 's'} auf GitHub</div>
       <div class="stack" style="gap:4px">${commitRows(g.incoming || [])}</div></div>`;
   } else {
-    state = `<div class="notice" style="padding:10px 12px"><div><div class="t" style="font-size:13px">Aktuell mit ${esc(g.upstream)}</div>
-      <div class="d">zuletzt geprüft ${esc(ago(g.fetched))}</div></div></div>`;
+    state = `<div class="notice" style="padding:10px 12px"><div><div class="t" style="font-size:13px">Repo ist aktuell</div>
+      <div class="d">zuletzt bei GitHub nachgesehen ${esc(ago(g.fetched))}</div></div></div>`;
   }
+  const todo = [];
+  if (g.behind) todo.push('neuen Stand holen');
+  if ((g.host_files || []).length) todo.push(`installieren: ${g.host_files.map((f) => f.name).join(', ')}`);
+  if (g.config && g.config.behind) todo.push('Konfiguration übernehmen');
+  if (g.needs_deploy || g.behind) todo.push('Panel neu bauen (falls sich etwas geändert hat)');
   const running = g.running
-    ? `${esc(shortHash(g.running))} ${g.running_current ? '<span style="color:var(--ok)">(aktuell)</span>' : '<span style="color:var(--warn-text)">(älter als das Repo)</span>'}`
+    ? `${esc(shortHash(g.running))} ${g.running_current ? '<span style="color:var(--ok)">(aktuell)</span>' : '<span style="color:var(--warn-text)">(älter)</span>'}`
     : 'unbekannt';
   const extra = [];
-  if (g.ahead) extra.push(`<div class="small" style="color:var(--warn-text)">${g.ahead} lokale${g.ahead === 1 ? 'r' : ''} Commit${g.ahead === 1 ? '' : 's'} auf dem Pi, die nicht auf ${esc(g.upstream)} sind.</div>`);
-  if ((g.dirty || []).length) {
-    extra.push(`<div class="small" style="color:var(--warn-text)">Lokale Änderungen im Repo, Pullen kann daran scheitern:</div>
-      <pre class="logbox" style="max-height:120px">${esc(g.dirty.join('\n'))}</pre>`);
-  }
   if (g.fetch_error) extra.push(`<div class="small" style="color:var(--warn-text)">Abgleich mit GitHub fehlgeschlagen: ${esc(g.fetch_error)}</div>`);
-  if (g.needs_deploy) {
-    const n = (g.copy_diff || []).length;
-    extra.push(`<div class="notice warn" style="padding:10px 12px"><div><div class="t" style="font-size:13px">Panel läuft nicht mit dem Stand im Repo</div>
-      <div class="d">${g.copy_missing ? 'Die Kopie im Compose-Ordner fehlt.' : n ? `${n} Datei${n === 1 ? '' : 'en'} im Compose-Ordner weich${n === 1 ? 't' : 'en'} ab.` : 'Das laufende Panel ist älter als das Repo.'} „Übernehmen und neu bauen“ wendet den Stand an.</div></div></div>`);
-  }
-  for (const f of g.host_files || []) {
-    extra.push(`<div class="notice warn" style="flex-direction:column;align-items:stretch;gap:6px;padding:10px 12px">
-      <div><div class="t" style="font-size:13px">${esc(f.name)} auf dem Pi ist veraltet</div>
-        <div class="d">Läuft als root und wird deshalb nicht automatisch installiert. Einmal im Terminal ausführen:</div></div>
-      <pre class="logbox" style="user-select:all">${esc(f.command)}</pre>
-      <div class="btn-row"><button class="btn sm" data-action="copy-cmd" data-cmd="${esc(f.command)}">Befehl kopieren</button><a class="btn sm" href="#/terminal">Terminal öffnen</a></div>
-    </div>`);
-  }
+  if (todo.length) extra.push(`<div class="small muted">„Alles aktualisieren“ wird: ${esc(todo.join(' · '))}</div>`);
   const buttons = g.job
     ? `<button class="btn sm" data-action="watch" data-job="${esc(g.job.id)}">${svg(ICON.spin, 14).replace('<svg', '<svg class="spin"')} ${esc(g.job.title)} …</button>`
     : `<button class="btn sm" data-action="git-check">Prüfen</button>
-       ${g.behind ? '<button class="btn sm warn" data-action="git-pull">Pullen</button>' : ''}
-       <button class="btn sm ${g.needs_deploy && !g.behind ? 'primary' : ''}" data-action="git-deploy" data-target="${esc(g.head_full || '')}">Übernehmen und neu bauen</button>`;
+       <button class="btn sm ${g.needs_update ? 'warn' : ''}" data-action="git-update">Alles aktualisieren</button>
+       <button class="btn sm" data-action="git-deploy">Nur Panel neu bauen</button>`;
   return `<div class="card">
-    <div class="card-head"><h2>Panel-Code (Git)</h2>${headRight}</div>
-    <div class="kv"><span>Repo</span><span class="mono small">${esc(g.repo)}</span></div>
-    <div class="kv"><span>Stand im Repo</span><span class="small" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span class="mono">${esc(g.head ? g.head.hash : '–')}</span> ${g.head ? `${esc(g.head.subject)} · ${esc(ago(g.head.time))}` : ''}</span></div>
+    <div class="card-head"><h2>${title}</h2>${headRight}</div>
+    <div class="sub-h">Panel <span class="mono muted">homeserver-panel</span></div>
+    <div class="kv"><span>Klon auf dem Pi</span><span class="mono small">${esc(g.repo)}</span></div>
+    <div class="kv"><span>Stand</span><span class="small" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span class="mono">${esc(g.head ? g.head.hash : '–')}</span> ${g.head ? `${esc(g.head.subject)} · ${esc(ago(g.head.time))}` : ''}</span></div>
     <div class="kv"><span>Panel läuft mit</span><span class="small"><span class="mono">${running}</span></span></div>
     ${state}
     ${extra.join('')}
+    ${configSection(g.config, cmdBox)}
     <div class="btn-row">${buttons}</div>
   </div>`;
 }
+/* Konfig-Repo: der Compose-Ordner, wenn er selbst ein Git-Repo ist */
+function configSection(c, cmdBox) {
+  if (!c) return '';
+  const head = `<div class="sub-h">Konfiguration ${c.name ? `<span class="mono muted">${esc(c.name)}</span>` : ''}</div>`;
+  const warnText = (t) => `<div class="small" style="color:var(--warn-text)">${t}</div>`;
+  if (c.error) return head + warnText(esc(c.error));
+  const parts = [
+    `<div class="kv"><span>Ordner auf dem Pi</span><span class="mono small">${esc(c.dir)}</span></div>`,
+    `<div class="kv"><span>Stand</span><span class="small" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span class="mono">${esc(c.head ? c.head.hash : '–')}</span> ${c.head ? `${esc(c.head.subject)} · ${esc(ago(c.head.time))}` : ''}</span></div>`,
+  ];
+  if (c.fetch_error) {
+    parts.push(warnText(`Abgleich mit GitHub fehlgeschlagen: ${esc(c.fetch_error)}`));
+    if (c.fetch_auth) parts.push('<div class="small muted">Der Pi hat keinen Lesezugriff auf dieses (private) Repo. Einmal einen Deploy-Key einrichten, siehe README, Abschnitt „Eigenes Konfig-Repo“.</div>');
+  } else if (!c.upstream) {
+    parts.push('<div class="small muted">Der Branch folgt keinem Branch auf GitHub.</div>');
+  } else if (c.behind) {
+    parts.push(`<div class="notice warn" style="flex-direction:column;align-items:stretch;gap:8px;padding:10px 12px">
+      <div class="t" style="font-size:13px">${c.behind} neue${c.behind === 1 ? 'r' : ''} Commit${c.behind === 1 ? '' : 's'} auf GitHub</div>
+      <div class="stack" style="gap:4px">${commitRows(c.incoming || [])}</div></div>`);
+  } else {
+    parts.push(`<div class="notice" style="padding:10px 12px"><div><div class="t" style="font-size:13px">Konfiguration ist aktuell</div>
+      <div class="d">zuletzt bei GitHub nachgesehen ${esc(ago(c.fetched))}</div></div></div>`);
+  }
+  if (c.ahead) parts.push(warnText(`${c.ahead} Commit${c.ahead === 1 ? '' : 's'} nur auf dem Pi (nicht auf GitHub). Das Aktualisieren spult dann nicht vor, bitte von Hand zusammenführen.`));
+  if (c.panel_tracked) {
+    if (c.panel_upstream) {
+      parts.push(warnText('panel/ liegt noch in diesem Repo. Der Panel-Code kommt aber aus homeserver-panel, sonst stört jeder Neubau das Konfig-Repo. Im Konfig-Repo am PC: <span class="mono">git rm -r --cached panel</span>, <span class="mono">panel/</span> in die .gitignore, committen und pushen.'));
+    } else {
+      parts.push(warnText('panel/ ist auf GitHub schon aus diesem Repo entfernt. Einmal auf dem Pi umstellen (die Dateien in panel/ bleiben erhalten; lokale Änderungen an anderen verfolgten Dateien werden durch den GitHub-Stand ersetzt, vorher mit <span class="mono">git diff</span> ansehen):'));
+      parts.push(cmdBox([`cd ${c.dir}`, 'git fetch', 'git reset -q @{u}', 'git checkout -- .', 'git status --short'], false));
+    }
+  } else if ((c.dirty || []).length) {
+    parts.push(`<div class="small muted">Lokal geändert (nicht auf GitHub): <span class="mono">${esc(c.dirty.join(', '))}</span></div>`);
+  }
+  return head + parts.join('');
+}
 actions['git-check'] = (el) => runAction(el, () => api('/api/git?fetch=1'));
-actions['git-pull'] = (el) => runAction(el, () => api('/api/git/pull', { method: 'POST' }));
-actions['copy-cmd'] = (el) => copyText(el.dataset.cmd).then((ok) => toast(ok ? 'Befehl kopiert' : 'Kopieren nicht möglich', ok ? 'ok' : 'error'));
-actions['git-deploy'] = async (el) => {
-  const ok = await confirmBox('Panel neu bauen?', 'Der Stand aus dem Repo wird in den Compose-Ordner kopiert, das Image neu gebaut und das Panel neu gestartet. Das dauert auf dem Pi ein paar Minuten; danach lädt die Seite von selbst neu.', 'Neu bauen', 'warn');
-  if (!ok) return;
-  const target = el.dataset.target;
+actions['copy-cmd'] = (el) => copyText(el.dataset.cmd).then((ok) => toast(ok ? 'Kopiert' : 'Kopieren nicht möglich', ok ? 'ok' : 'error'));
+/* Vorgang starten; startet das Panel dabei neu, danach auf das neue Panel warten */
+async function gitJob(el, path, text) {
+  if (!(await confirmBox(el.textContent.trim(), text, 'Start', 'warn'))) return;
   el.disabled = true;
   try {
-    const res = await api('/api/git/deploy', { method: 'POST' });
-    watchJob(res.job, (j) => { if (j.state === 'ok') waitForRestart(target); });
+    const res = await api(path, { method: 'POST' });
+    watchJob(res.job, (j) => {
+      if (j.state !== 'ok' || !/neu gestartet/.test(j.result || '')) return;
+      const m = (j.log || []).join('\n').match(/Neuer Stand: ([0-9a-f]{40})/);
+      waitForRestart(m ? m[1] : null);
+    });
   } catch (err) {
     toast(err.message, 'error');
     el.disabled = false;
   }
-};
+}
+actions['git-update'] = (el) => gitJob(el, '/api/git/update',
+  'Holt den neuen Stand von GitHub, installiert geänderte Host-Dateien (Helper, Backup-Skript, Timer), übernimmt die Konfiguration (geänderte Dienste werden neu erstellt oder neu gestartet) und baut das Panel neu, falls es sich geändert hat. Startet das Panel neu, lädt die Seite danach von selbst neu.');
+actions['git-deploy'] = (el) => gitJob(el, '/api/git/deploy',
+  'Baut das Panel aus dem Stand des Klons neu, ohne vorher bei GitHub nachzusehen. Dauert auf dem Pi ein paar Minuten, danach lädt die Seite von selbst neu.');
 /* Nach dem Neubau warten, bis das neue Panel antwortet, dann die Seite neu laden */
 async function waitForRestart(target) {
   const say = (t) => { const e = $('#job-state'); if (e) e.textContent = t; };
@@ -1244,7 +1344,7 @@ function startTerminal() {
   el.innerHTML = '';
   const term = new window.Terminal({
     cursorBlink: true, fontSize: window.innerWidth < 600 ? 12 : 14, fontFamily: 'JetBrains Mono, ui-monospace, Menlo, monospace',
-    theme: { background: '#000000', foreground: '#E6E9EE', cursor: '#7DD3FC', selectionBackground: '#7DD3FC55' }, scrollback: 5000,
+    theme: { background: '#000000', foreground: '#E6E9EE', cursor: '#1A8CFF', selectionBackground: '#1A8CFF55' }, scrollback: 5000,
   });
   const fit = new window.FitAddon.FitAddon();
   term.loadAddon(fit);

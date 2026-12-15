@@ -9,6 +9,10 @@ set -uo pipefail
 export LC_ALL=C
 
 NAS_MOUNT="/mnt/nas"
+# Klon dieses Repos, aus dem "update" aktualisiert. Gehört root, damit nur
+# der Stand von GitHub als root installiert wird (nichts aus Benutzerordnern).
+REPO_DIR="/opt/homeserver-panel"
+REPO_BRANCH=""   # leer = Branch, auf dem der Klon steht
 # shellcheck source=/dev/null
 [[ -f /etc/homeserver/helper.conf ]] && source /etc/homeserver/helper.conf
 
@@ -69,6 +73,75 @@ apt_status() {
       reboot_required: $reboot, kernel_running: $running, kernel_installed: $latest}'
 }
 
+# ---------------------------------------------------------------------
+#  Aktualisieren aus dem Git-Repo
+# ---------------------------------------------------------------------
+repo_git() { git -C "$REPO_DIR" "$@"; }
+
+repo_check() {
+  if [[ ! -d "$REPO_DIR/.git" ]]; then
+    echo "Kein Git-Repo unter $REPO_DIR. Einmal anlegen:" >&2
+    echo "  sudo git clone https://github.com/BENUTZER/homeserver-panel.git $REPO_DIR" >&2
+    exit 3
+  fi
+  if [[ "$(stat -c %u "$REPO_DIR/.git")" != "0" ]]; then
+    echo "$REPO_DIR gehört nicht root. Aus Sicherheitsgründen wird daraus nichts als root installiert." >&2
+    exit 3
+  fi
+}
+
+# install_if_changed <datei im repo> <ziel> <modus> [nur-wenn-schon-installiert]
+UNITS_CHANGED=0
+install_if_changed() {
+  local src="$REPO_DIR/$1" dest="$2" mode="$3" only_existing="${4:-}"
+  [[ -f "$src" ]] || return 0
+  if [[ -n "$only_existing" && ! -e "$dest" ]]; then
+    echo "  übersprungen (nicht eingerichtet): $dest"
+    return 0
+  fi
+  if [[ -e "$dest" ]] && cmp -s "$src" "$dest"; then
+    echo "  unverändert: $dest"
+    return 0
+  fi
+  # Erst daneben schreiben, dann umbenennen: ein gerade laufendes Skript liest so ungestört weiter
+  install -o root -g root -m "$mode" "$src" "$dest.new" && mv -f "$dest.new" "$dest" || return 1
+  echo "  installiert: $dest"
+  [[ "$dest" == /etc/systemd/system/* ]] && UNITS_CHANGED=1
+  return 0
+}
+
+repo_update() {
+  repo_check
+  local branch before after
+  branch="${REPO_BRANCH:-$(repo_git rev-parse --abbrev-ref HEAD)}"
+  echo "Hole origin/$branch …"
+  repo_git fetch --prune origin || exit 1
+  before=$(repo_git rev-parse HEAD)
+  repo_git reset --quiet --hard "origin/$branch" || exit 1
+  after=$(repo_git rev-parse HEAD)
+  if [[ "$before" == "$after" ]]; then
+    echo "Repo war schon aktuell ($(repo_git rev-parse --short HEAD))."
+  else
+    echo "Repo aktualisiert: $(repo_git rev-parse --short "$before") → $(repo_git rev-parse --short "$after")"
+    repo_git log --oneline "$before..$after" | sed 's/^/  /'
+  fi
+  echo "Host-Dateien:"
+  install_if_changed host/homeserver-helper "$(readlink -f "$0")" 0755 || exit 1
+  install_if_changed backup/backup.sh /usr/local/sbin/homeserver-backup 0755 only-existing || exit 1
+  # Die Backup-Units nur ersetzen, wenn sie schon auf das installierte Skript zeigen. Eine eigene
+  # Einrichtung (z. B. ExecStart auf ein Skript in einem anderen Ordner) bleibt unangetastet.
+  local unit=/etc/systemd/system/homeserver-backup.service
+  if [[ -f "$unit" ]] && ! grep -q '^ExecStart=/usr/local/sbin/homeserver-backup' "$unit"; then
+    echo "  übersprungen (eigene Einrichtung, ExecStart zeigt woanders hin): $unit und .timer"
+  else
+    install_if_changed backup/homeserver-backup.service "$unit" 0644 only-existing || exit 1
+    install_if_changed backup/homeserver-backup.timer /etc/systemd/system/homeserver-backup.timer 0644 only-existing || exit 1
+  fi
+  if [[ "$UNITS_CHANGED" == 1 ]]; then
+    systemctl daemon-reload && echo "  systemd neu geladen"
+  fi
+}
+
 case "${1:-}" in
   status)          json_status ;;
   apt-status)      apt_status ;;
@@ -80,7 +153,10 @@ case "${1:-}" in
   backup-start)    systemctl start --no-block homeserver-backup.service ;;
   backup-log)      journalctl -u homeserver-backup.service -n 120 --no-pager -o short-iso ;;
   tailscale)       tailscale status --json ;;
+  repo-path)       echo "$REPO_DIR" ;;
+  repo-fetch)      repo_check; repo_git fetch --quiet --prune origin ;;
+  update)          repo_update ;;
   reboot)          systemctl reboot ;;
   poweroff)        systemctl poweroff ;;
-  *) echo "Unbekannter Befehl. Erlaubt: status apt-status apt-update apt-upgrade backup-start backup-log tailscale reboot poweroff" >&2; exit 2 ;;
+  *) echo "Unbekannter Befehl. Erlaubt: status apt-status apt-update apt-upgrade backup-start backup-log tailscale repo-path repo-fetch update reboot poweroff" >&2; exit 2 ;;
 esac

@@ -622,14 +622,14 @@ async def git_status(fetch: bool = False):
     return {**data, "job": job.to_dict() if job else None}
 
 
-@app.post("/api/git/pull", dependencies=auth)
-async def git_pull():
-    return job_response(jobs.start("Repo pullen", "git", gitops.pull))
+@app.post("/api/git/update", dependencies=auth)
+async def git_update():
+    return job_response(jobs.start("Alles aktualisieren", "git", gitops.update_all))
 
 
 @app.post("/api/git/deploy", dependencies=auth)
 async def git_deploy():
-    return job_response(jobs.start("Panel übernehmen und neu bauen", "git", gitops.deploy))
+    return job_response(jobs.start("Panel neu bauen", "git", gitops.deploy))
 
 
 @app.get("/api/system/pubkey", dependencies=auth)
