@@ -978,7 +978,8 @@ views.system = {
     const nasLink = (d.links || []).find((l) => /nas/i.test(l.name));
     const hostErr = h.error ? `<div class="notice error"><div style="min-width:0"><div class="t">Pi per SSH nicht erreichbar</div>
         <div class="d">${esc(h.error)}</div>
-        ${d.pub ? `<div class="d" style="margin-top:8px">Einmal auf dem Pi ausführen, damit das Panel sich verbinden darf:</div><pre class="logbox" style="margin-top:6px">echo '${esc(d.pub.pubkey)}' >> ~/.ssh/authorized_keys</pre>` : ''}
+        ${/HOST_USER fehlt/.test(h.error) ? '' : `<div class="d" style="margin-top:8px">Das Panel meldet sich als <span class="mono">${esc(d.host_user || '?')}</span> an (HOST_USER in der .env im Compose-Ordner). Stimmt der Benutzername nicht, dort korrigieren und das Panel neu erstellen: <span class="mono">docker compose up -d panel</span>.</div>`}
+        ${d.pub && !/HOST_USER fehlt/.test(h.error) ? `<div class="d" style="margin-top:8px">Stimmt der Name, einmal auf dem Pi ausführen, damit das Panel sich verbinden darf:</div><pre class="logbox" style="margin-top:6px">echo '${esc(d.pub.pubkey)}' >> ~/.ssh/authorized_keys</pre>` : ''}
       </div></div>` : '';
     const uptime = h.uptime_s ? since(Date.now() - h.uptime_s * 1000) : '–';
     return `${head('Pi, NAS und Netzwerk', 'System')}

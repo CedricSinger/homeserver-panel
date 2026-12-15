@@ -40,7 +40,16 @@ class Host:
         self._gen: dict[str, int] = {}
         self.last_error: Optional[str] = None
 
+    @staticmethod
+    def config_error() -> Optional[str]:
+        if settings.HOST_MODE != "local" and not settings.HOST_SSH_USER:
+            return (f"HOST_USER fehlt: in {settings.COMPOSE_DIR or 'deinem Compose-Ordner'}/.env eintragen (HOST_USER=dein-benutzer-auf-dem-pi) "
+                    "und das Panel neu erstellen: docker compose up -d panel")
+        return None
+
     async def _connect(self) -> asyncssh.SSHClientConnection:
+        if (msg := self.config_error()):
+            raise RuntimeError(msg)
         known = str(KNOWN_HOSTS) if KNOWN_HOSTS.exists() else None
         conn = await asyncssh.connect(
             settings.HOST_SSH_HOST,
@@ -69,6 +78,9 @@ class Host:
     async def run(self, command: str, timeout: float = 60) -> tuple[int, str, str]:
         if settings.HOST_MODE == "local":
             return await run_cmd(["bash", "-c", command], timeout=timeout)
+        if (msg := self.config_error()):
+            self.last_error = msg
+            return 255, "", msg
         for attempt in (1, 2):
             try:
                 c = await self.conn()

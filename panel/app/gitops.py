@@ -71,6 +71,8 @@ async def status(fetch: bool = False) -> dict:
         return _cache["data"]
     R, C = repo_sh(), shlex.quote(settings.COMPOSE_DIR)
     base = {"repo": settings.REPO_DIR, "running": running_version()}
+    if (msg := dockerops.config_error()):
+        return {**base, "error": msg}
 
     rc, out, err = await host.run(f"test -d {R}/.git && echo ok", timeout=20)
     if out.strip() != "ok":
@@ -169,6 +171,8 @@ async def deploy(job: Job) -> str:
     """Repo-Stand in den Compose-Ordner kopieren, Panel-Image bauen und Panel ersetzen."""
     R, C = repo_sh(), shlex.quote(settings.COMPOSE_DIR)
     svc = settings.SELF_SERVICE
+    if (msg := dockerops.config_error()):
+        raise RuntimeError(msg)  # nie mit leerem Pfad kopieren
     st = await status()
     if st.get("error"):
         raise RuntimeError(st["error"])

@@ -11,14 +11,16 @@ INSECURE_COOKIES = ENV("PANEL_INSECURE_COOKIES", "0") == "1"
 
 DATA_DIR = Path(ENV("DATA_DIR", "/data"))
 STATUS_DIR = Path(ENV("STATUS_DIR", "/var/lib/homeserver"))
-COMPOSE_DIR = ENV("COMPOSE_DIR", "/opt/homeserver")
+# Compose-Ordner (Pfad auf dem Host, im Container unter demselben Pfad eingebunden). Pflicht.
+COMPOSE_DIR = (ENV("COMPOSE_DIR") or "").strip().rstrip("/")
 # Compose benennt Projekte standardmäßig nach dem Ordner
-COMPOSE_PROJECT = ENV("COMPOSE_PROJECT", Path(COMPOSE_DIR).name.lower())
+COMPOSE_PROJECT = ENV("COMPOSE_PROJECT") or Path(COMPOSE_DIR).name.lower()
 SELF_SERVICE = ENV("SELF_SERVICE", "panel")
 
 HOST_MODE = ENV("HOST_MODE", "ssh")            # ssh | local (nur zum Testen)
 HOST_SSH_HOST = ENV("HOST_SSH_HOST", "host.docker.internal")
-HOST_SSH_USER = ENV("HOST_SSH_USER", "pi")
+# Kein Standardwert: ein falscher Benutzer führt nur zu einem rätselhaften "Permission denied"
+HOST_SSH_USER = (ENV("HOST_SSH_USER") or "").strip()
 HOST_SSH_PORT = int(ENV("HOST_SSH_PORT", "22"))
 HELPER = ENV("HELPER", "/usr/local/sbin/homeserver-helper")
 # Git-Klon dieses Repos auf dem Host (Pfad auf dem Host, ~ = Home des SSH-Benutzers)

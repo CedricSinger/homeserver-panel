@@ -9,8 +9,8 @@ services:
       TZ: "Europe/Berlin"
       PANEL_PASSWORD: "${PANEL_PASSWORD}"
       PANEL_SECRET: "${PANEL_SECRET}"
-      COMPOSE_DIR: "${HOMESERVER_DIR}"
-      HOST_SSH_USER: "${HOST_USER}"
+      COMPOSE_DIR: "${HOMESERVER_DIR:?HOMESERVER_DIR fehlt in der .env}"
+      HOST_SSH_USER: "${HOST_USER:?HOST_USER fehlt in der .env}"
       PIHOLE_PASSWORD: "${PIHOLE_PASSWORD:-}"
       NEXTCLOUD_DB_PASSWORD: "${NEXTCLOUD_DB_PASSWORD:-}"
       NTFY_URL: "${NTFY_URL:-}"
@@ -19,7 +19,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       # Compose-Ordner unter demselben Pfad wie auf dem Host einbinden
-      - ${HOMESERVER_DIR}:${HOMESERVER_DIR}
+      - ${HOMESERVER_DIR:?HOMESERVER_DIR fehlt in der .env}:${HOMESERVER_DIR}
       - /var/lib/homeserver:/var/lib/homeserver:ro
       - ./panel/data:/data
     extra_hosts:

@@ -49,7 +49,7 @@ def mem() -> dict:
 
 def disk() -> dict:
     try:
-        st = os.statvfs(settings.COMPOSE_DIR)
+        st = os.statvfs(settings.COMPOSE_DIR or "/")
     except OSError:
         return {}
     total = st.f_blocks * st.f_frsize

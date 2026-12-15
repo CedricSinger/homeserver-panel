@@ -181,6 +181,7 @@ cd ~/docker && sudo docker compose up -d --build panel
 
 ## Fehlersuche
 
+- Nach dem Neuerstellen des Containers fehlen plötzlich Einstellungen („Permission denied for user pi“, keine Container, „no configuration file provided“): Die Variablen standen vermutlich nur in der Shell, nicht in `~/docker/.env`. `cd ~/docker && docker compose config > /dev/null` listet alle fehlenden Variablen; nachtragen und `docker compose up -d panel`.
 - `sudo docker logs panel` zeigt Startmeldungen und den öffentlichen SSH-Schlüssel.
 - „Host nicht per SSH erreichbar“: Ist der Schlüssel in `~/.ssh/authorized_keys`? Stimmt `HOST_USER`? Blockiert eine Firewall Verbindungen aus Docker-Netzen?
 - „Pi-hole-Schnittstelle nicht erreichbar“: Stimmt `PIHOLE_PASSWORD`, und heißt der Dienst `pihole`? Sonst `PIHOLE_URL` setzen. Die API-Dokumentation steht auf deinem Pi-hole unter `/api/docs`.

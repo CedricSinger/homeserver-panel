@@ -10,7 +10,22 @@ from .settings import state
 from .util import Job, run_cmd, stream_cmd
 
 
+def config_error() -> str | None:
+    if not settings.COMPOSE_DIR:
+        return ("HOMESERVER_DIR fehlt: den Compose-Ordner in dessen .env eintragen (z. B. HOMESERVER_DIR=/home/BENUTZER/docker) "
+                "und das Panel neu erstellen: docker compose up -d panel")
+    if not Path(settings.COMPOSE_DIR).is_dir():
+        return f"Compose-Ordner {settings.COMPOSE_DIR} ist im Panel-Container nicht eingebunden (volumes im panel-Block prüfen)"
+    return None
+
+
+def _check() -> None:
+    if (msg := config_error()):
+        raise RuntimeError(msg)
+
+
 def compose_args(*extra: str) -> list[str]:
+    _check()
     return ["docker", "compose", "--project-directory", settings.COMPOSE_DIR, "-p", settings.COMPOSE_PROJECT, *extra]
 
 
@@ -32,6 +47,7 @@ async def compose_config() -> dict:
 
 async def containers() -> list[dict]:
     """Alle Container des Compose-Projekts mit Zustand."""
+    _check()
     rc, out, err = await run_cmd(
         ["docker", "ps", "-aq", "--filter", f"label=com.docker.compose.project={settings.COMPOSE_PROJECT}"]
     )

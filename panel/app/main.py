@@ -28,6 +28,9 @@ async def lifespan(app: FastAPI):
     if not settings.PANEL_PASSWORD or not settings.PANEL_SECRET:
         raise SystemExit("PANEL_PASSWORD und PANEL_SECRET müssen gesetzt sein")
     pub = ensure_key()
+    for msg in (host.config_error(), dockerops.config_error()):
+        if msg:
+            print(f"WARNUNG: {msg}", flush=True)
     print("=" * 70, flush=True)
     print("Öffentlicher SSH-Schlüssel des Panels (einmal auf dem Pi eintragen):", flush=True)
     print(pub, flush=True)
@@ -145,7 +148,10 @@ def check_name(name: str) -> str:
 @app.get("/api/services", dependencies=auth)
 async def services():
     snap = await monitor.get()
-    conts = await dockerops.containers()
+    try:
+        conts = await dockerops.containers()
+    except RuntimeError as exc:
+        raise HTTPException(502, str(exc))
     st = await dockerops.stats()
     updates = state.get("updates", {})
     try:
