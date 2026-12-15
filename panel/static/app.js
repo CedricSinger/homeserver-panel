@@ -1130,18 +1130,6 @@ views.system = {
               </div>` : ''}
             </div>
             <div class="card">
-              <div class="card-head"><h2>Terminal</h2><span class="small">Shell als ${esc(d.host_user || "")}</span></div>
-              <div class="small muted">Für alles, was das Panel nicht direkt kann. Funktioniert auch am Handy, mit Zusatztasten für Esc, Tab und Strg.</div>
-              <a class="btn primary" href="#/terminal">${svg(ICON.terminal, 18)} Terminal öffnen</a>
-            </div>
-            <div class="btn-row">
-              <button class="btn" data-action="power" data-power="reboot" ${busyAttr()}>Pi neu starten</button>
-              <button class="btn danger" data-action="power" data-power="poweroff" ${busyAttr()}>Herunterfahren</button>
-            </div>
-            <button class="btn" data-action="logout">Vom Panel abmelden</button>
-          </div>
-          <div class="col">
-            <div class="card">
               <div class="card-head"><h2>${esc(d.nas_name || 'NAS')}</h2><span class="small" style="color:${nas.mounted ? 'var(--ok)' : 'var(--err)'}">${nas.mounted ? 'eingebunden' : 'nicht erreichbar'}</span></div>
               ${nas.mounted ? `<div class="meter"><div class="kv"><span>Belegt</span><span class="mono">${bytes(nas.used)} / ${bytes(nas.size)}</span></div>
                 <div class="bar"><div style="width:${pct(nas.used, nas.size).toFixed(0)}%"></div></div></div>
@@ -1154,7 +1142,19 @@ views.system = {
               ${ts ? `<div class="kv"><span>Dieser Pi</span><span class="mono small">${esc(ts.self.ip || '–')}</span></div>
                 <div class="stack divided" style="gap:8px">${ts.devices.map((x) => `<div class="row small"><span><span class="dot ${x.online ? 'ok' : ''}"></span> ${esc(x.name)}</span><span class="mono muted">${esc(x.ip)}</span></div>`).join('')}</div>` : '<div class="small muted">Kein Status verfügbar.</div>'}
             </div>
+            <div class="btn-row">
+              <button class="btn" data-action="power" data-power="reboot" ${busyAttr()}>Pi neu starten</button>
+              <button class="btn danger" data-action="power" data-power="poweroff" ${busyAttr()}>Herunterfahren</button>
+            </div>
+            <button class="btn" data-action="logout">Vom Panel abmelden</button>
+          </div>
+          <div class="col">
             ${gitCard(d.git)}
+            <div class="card">
+              <div class="card-head"><h2>Terminal</h2><span class="small">Shell als ${esc(d.host_user || "")}</span></div>
+              <div class="small muted">Für alles, was das Panel nicht direkt kann. Funktioniert auch am Handy, mit Zusatztasten für Esc, Tab und Strg.</div>
+              <a class="btn primary" href="#/terminal">${svg(ICON.terminal, 18)} Terminal öffnen</a>
+            </div>
           </div>
         </div>
       </div>`;
