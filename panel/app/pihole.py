@@ -1,4 +1,5 @@
 """Pi-hole v6 REST-API (Doku auf dem eigenen Pi-hole unter /api/docs)."""
+import json
 import time
 from urllib.parse import quote
 
@@ -49,6 +50,21 @@ class PiHole:
             raise PiHoleError("Pi-hole hat das Passwort nicht akzeptiert")
         self.sid = sess.get("sid")
 
+    @staticmethod
+    def _json(r: httpx.Response, path: str):
+        # Pi-hole reicht Gerätenamen aus dem Netz ungeprüft durch; die sind nicht immer gültiges
+        # UTF-8 (z. B. Latin-1 aus DHCP/mDNS). Dann ungültige Bytes ersetzen statt abzustürzen.
+        try:
+            return r.json()
+        except UnicodeDecodeError:
+            pass
+        except ValueError as exc:
+            raise PiHoleError(f"Pi-hole: unlesbare Antwort auf {path}") from exc
+        try:
+            return json.loads(r.content.decode("utf-8", errors="replace"))
+        except ValueError as exc:
+            raise PiHoleError(f"Pi-hole: unlesbare Antwort auf {path}") from exc
+
     async def req(self, method: str, path: str, **kw):
         for attempt in (1, 2):
             if self.sid is None and settings.PIHOLE_PASSWORD:
@@ -71,7 +87,7 @@ class PiHole:
                 raise PiHoleError(f"Pi-hole: {msg}" + (f" ({hint})" if hint else ""))
             if r.status_code == 204 or not r.content:
                 return {}
-            return r.json()
+            return self._json(r, path)
         raise PiHoleError("Pi-hole: Anmeldung abgelaufen")
 
     # --- Lesen -------------------------------------------------------------
