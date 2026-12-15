@@ -717,6 +717,13 @@ async def http_error(request: Request, exc: HTTPException):
     return JSONResponse({"error": exc.detail}, status_code=exc.status_code)
 
 
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, exc: Exception):
+    """Unerwartete Fehler mit Ursache melden statt nur „Fehler 500“ (der volle Traceback steht im Log)."""
+    msg = str(exc).strip() or "ohne Meldung"
+    return JSONResponse({"error": f"Interner Fehler ({type(exc).__name__}): {msg[:300]}"}, status_code=500)
+
+
 @app.exception_handler(JobBusy)
 async def job_busy(request: Request, exc: JobBusy):
     job = {k: v for k, v in exc.job.to_dict().items() if k != "log"}
