@@ -21,6 +21,21 @@ async def run_cmd(args: list[str], timeout: float = 60, stdin: Optional[bytes] =
     return proc.returncode or 0, out.decode(errors="replace"), err.decode(errors="replace")
 
 
+# Diese Vorgänge arbeiten alle mit Docker Compose oder apt am selben System und schließen sich
+# gegenseitig aus: ein apt full-upgrade kann z. B. Docker neu starten und einen Neubau abbrechen.
+EXCLUSIVE_PREFIXES = ("update", "git", "apt")
+
+
+def job_group(kind: str) -> str:
+    return "system" if kind.startswith(EXCLUSIVE_PREFIXES) else kind
+
+
+class JobBusy(Exception):
+    def __init__(self, job: "Job") -> None:
+        self.job = job
+        super().__init__(f"Es läuft bereits: {job.title}")
+
+
 class Job:
     def __init__(self, jid: str, title: str, kind: str) -> None:
         self.id = jid
@@ -51,6 +66,9 @@ class JobManager:
         self.jobs: dict[str, Job] = {}
         self._ids = itertools.count(1)
 
+    def active(self) -> list[Job]:
+        return [j for j in self.jobs.values() if j.state == "running"]
+
     def running(self, kind: str) -> Optional[Job]:
         for job in self.jobs.values():
             if job.kind == kind and job.state == "running":
@@ -61,6 +79,10 @@ class JobManager:
         existing = self.running(kind)
         if existing:
             return existing
+        # Vorgänge derselben Gruppe nie gleichzeitig (z. B. Dienst-Update während „Alles aktualisieren“)
+        other = next((j for j in self.active() if job_group(j.kind) == job_group(kind)), None)
+        if other:
+            raise JobBusy(other)
         job = Job(f"{int(time.time())}-{next(self._ids)}", title, kind)
         self.jobs[job.id] = job
         # alte Jobs aufräumen

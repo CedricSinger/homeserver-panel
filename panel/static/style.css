@@ -345,3 +345,22 @@ details p { margin: 8px 0 0; }
 @keyframes sk { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .spin { animation: rot 1s linear infinite; }
 @keyframes rot { to { transform: rotate(360deg); } }
+
+/* ---------- Systemupdates: Liste im Fenster ---------- */
+.link-btn {
+  display: block; background: none; border: 0; padding: 2px 0; margin-top: 2px; cursor: pointer;
+  color: var(--accent); font-size: 12px; font-weight: 500; text-align: left; align-self: flex-start;
+}
+.link-btn:hover { color: #6CB4FF; text-decoration: underline; }
+.apt-list {
+  max-height: 55vh; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--inset); border: 1px solid var(--border); border-radius: 12px;
+}
+.apt-row { padding: 8px 12px; border-bottom: 1px solid var(--border-soft); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.apt-row:last-child { border-bottom: 0; }
+.apt-name { font-size: 13px; min-width: 0; word-break: break-all; }
+.apt-ver { font-size: 11px; color: var(--muted); word-break: break-all; }
+
+/* ---------- Laufende Vorgänge (oben auf jeder Seite) ---------- */
+.job-strip { width: 100%; text-align: left; cursor: pointer; font: inherit; color: inherit; margin: -4px 0 14px; }
+.job-strip .t { font-size: 13px; }

@@ -12,7 +12,7 @@ from . import dockerops, settings
 from .hostops import host
 from .pihole import pihole
 from .settings import state
-from .util import jobs
+from .util import JobBusy, jobs
 
 _prev_cpu: Optional[tuple[int, int]] = None
 
@@ -282,7 +282,10 @@ class Monitor:
         now = datetime.now()
         last = state.get("updates_checked") or 0
         if now.hour == cfg.get("update_check_hour", 4) and time.time() - last > 20 * 3600:
-            jobs.start("Nach Updates suchen", "update-check", dockerops.check_updates)
+            try:
+                jobs.start("Nach Updates suchen", "update-check", dockerops.check_updates)
+            except JobBusy:
+                pass  # läuft gerade etwas anderes; in der nächsten Minute neuer Versuch
         try:
             await pihole.lists()  # hält den Verlauf der Listengrößen aktuell
         except Exception:  # noqa: BLE001

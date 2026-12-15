@@ -162,7 +162,11 @@ async function api(path, opts = {}) {
   }
   const type = res.headers.get('content-type') || '';
   const data = type.includes('application/json') ? await res.json() : await res.text();
-  if (!res.ok) throw new Error((data && data.error) || `Fehler ${res.status}`);
+  if (!res.ok) {
+    const err = new Error((data && data.error) || `Fehler ${res.status}`);
+    if (data && data.job) err.job = data.job; // 409: ein anderer Vorgang läuft schon
+    throw err;
+  }
   return data;
 }
 
@@ -213,38 +217,84 @@ function confirmBox(title, text, okLabel = 'Bestätigen', cls = 'primary') {
 }
 
 /* Langlaufende Vorgänge (Updates, Blocklisten, apt) live verfolgen */
-function watchJob(job, onDone) {
-  let stopped = false;
-  modalOnClose = () => { stopped = true; };
-  openModal(job.title, `<p class="small muted" id="job-state">Läuft …</p><pre class="logbox tall" id="job-log"></pre>`, [
-    { label: 'Im Hintergrund weiterlaufen lassen', onClick: () => closeModal() },
-  ]);
+/* ---------- Vorgänge (Jobs) ----------
+   Ein Vorgang wird weiter verfolgt, auch wenn sein Fenster zu ist („im Hintergrund“):
+   oben auf jeder Seite steht dann ein Hinweis, passende Knöpfe sind gesperrt, und am Ende
+   kommt eine Meldung. Der Server lässt Vorgänge derselben Gruppe ohnehin nur einzeln laufen. */
+let activeJobs = [];
+const watchers = new Map();
+const jobGroup = (kind) => (/^(update|git|apt)/.test(kind || '') ? 'system' : kind);
+const busyJob = (group = 'system') => activeJobs.find((j) => jobGroup(j.kind) === group) || null;
+const busyAttr = (group = 'system') => {
+  const j = busyJob(group);
+  return j ? `disabled title="${esc(`Es läuft gerade: ${j.title}`)}"` : '';
+};
+function jobStrip() {
+  return activeJobs.map((j) => `<button class="notice warn job-strip" data-action="watch" data-job="${esc(j.id)}" data-title="${esc(j.title)}">
+      <div class="row" style="gap:10px;justify-content:flex-start">${svg(ICON.spin, 16).replace('<svg', '<svg class="spin"')}<div class="t">${esc(j.title)} läuft …</div></div>
+      <span class="go">Ansehen</span></button>`).join('');
+}
+function pollJob(id, w) {
   const tick = async () => {
-    if (stopped) return;
+    let j;
     try {
-      const j = await api(`/api/jobs/${encodeURIComponent(job.id)}`);
-      const log = $('#job-log');
-      if (log) {
-        const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
-        log.textContent = j.log.join('\n');
-        if (atEnd) log.scrollTop = log.scrollHeight;
-      }
-      if (j.state !== 'running') {
-        const st = $('#job-state');
-        if (st) st.textContent = j.state === 'ok' ? `Fertig: ${j.result || ''}` : 'Fehlgeschlagen, siehe Protokoll';
-        toast(j.state === 'ok' ? (j.result || `${j.title}: fertig`) : `${j.title}: fehlgeschlagen`, j.state === 'ok' ? 'ok' : 'error');
-        const actions = $('#modal-actions');
-        if (actions && !$('#modal').hidden) actions.innerHTML = '';
-        if (onDone) onDone(j);
-        rerender();
-        return;
-      }
+      j = await api(`/api/jobs/${encodeURIComponent(id)}`);
     } catch (err) {
-      if (!stopped) toast(err.message, 'error');
+      // Unbekannt (z. B. Panel neu gestartet) oder abgemeldet: nicht weiter verfolgen
+      if (/Unbekannter Vorgang|anmelden/.test(err.message)) { watchers.delete(id); rerender(); return; }
+      setTimeout(tick, 4000); // Panel startet gerade neu o. Ä.: leise weiter versuchen
+      return;
     }
-    setTimeout(tick, 1500);
+    w.last = j;
+    const log = $('#job-log');
+    const shown = w.visible && log && log.dataset.job === id && !$('#modal').hidden;
+    if (shown) {
+      $('#modal-title').textContent = j.title;
+      const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+      log.textContent = j.log.join('\n');
+      if (atEnd) log.scrollTop = log.scrollHeight;
+    }
+    if (j.state === 'running') {
+      setTimeout(tick, w.visible ? 1500 : 4000);
+      return;
+    }
+    watchers.delete(id);
+    if (shown) {
+      const st = $('#job-state');
+      if (st) st.textContent = j.state === 'ok' ? `Fertig: ${j.result || ''}` : 'Fehlgeschlagen, siehe Protokoll';
+      $('#modal-actions').innerHTML = '';
+    }
+    toast(j.state === 'ok' ? (j.result || `${j.title}: fertig`) : `${j.title}: fehlgeschlagen`, j.state === 'ok' ? 'ok' : 'error');
+    if (w.onDone) w.onDone(j);
+    rerender();
   };
   tick();
+}
+/* Im Hintergrund verfolgen, ohne Fenster (z. B. nach dem Neuladen der Seite) */
+function trackJob(job, onDone) {
+  let w = watchers.get(job.id);
+  if (!w) {
+    w = { visible: false, onDone };
+    watchers.set(job.id, w);
+    pollJob(job.id, w);
+  } else if (onDone) w.onDone = onDone;
+  return w;
+}
+function watchJob(job, onDone) {
+  const w = trackJob(job, onDone);
+  w.visible = true;
+  const log = w.last ? w.last.log.join('\n') : '';
+  openModal(job.title || 'Vorgang', `<p class="small muted" id="job-state">Läuft …</p><pre class="logbox tall" id="job-log" data-job="${esc(job.id)}">${esc(log)}</pre>`, [
+    { label: 'Im Hintergrund weiterlaufen lassen', onClick: () => closeModal() },
+  ]);
+  modalOnClose = () => { w.visible = false; rerender(); };
+  const el = $('#job-log');
+  if (el) el.scrollTop = el.scrollHeight;
+}
+/* Läuft schon etwas Unvereinbares, zeigt der Server es mit (409): dann dieses Fenster öffnen */
+function jobError(err) {
+  toast(err.message, 'error');
+  if (err.job) watchJob(err.job);
 }
 
 async function runAction(btn, fn, okMsg) {
@@ -256,7 +306,7 @@ async function runAction(btn, fn, okMsg) {
     rerender();
     return res;
   } catch (err) {
-    toast(err.message, 'error');
+    jobError(err);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -299,7 +349,12 @@ async function rerender(first = false) {
   if (!first && !view.load) return; // z. B. Terminal nicht neu aufbauen
   const token = ++renderToken;
   try {
-    const data = view.load ? await view.load() : null;
+    const [data, act] = await Promise.all([
+      view.load ? view.load() : null,
+      api('/api/jobs/active').catch(() => activeJobs),
+    ]);
+    activeJobs = Array.isArray(act) ? act : [];
+    for (const j of activeJobs) trackJob(j);
     if (token !== renderToken || (views[currentRoute()] || views['']) !== view) return;
     if (!first && document.activeElement && document.activeElement.matches('input, textarea') && $('#view').contains(document.activeElement)) return;
     const y = window.scrollY;
@@ -340,7 +395,7 @@ const head = (eyebrow, title, extra = '') => `
   <div class="page-head">
     <div><div class="eyebrow">${esc(eyebrow)}</div><h1>${esc(title)}</h1></div>
     <div class="head-actions">${extra}<button class="icon-btn" data-action="refresh" aria-label="Aktualisieren">${svg(ICON.refresh, 20)}</button></div>
-  </div>`;
+  </div>${jobStrip()}`;
 actions.refresh = () => rerender();
 
 /* =====================================================================
@@ -432,9 +487,7 @@ views.dienste = {
   load: () => api('/api/services'),
   render(d) {
     const nUpd = d.services.filter((s) => s.update).length;
-    const jobsHtml = Object.values(d.jobs || {}).map((j) => `
-      <button class="notice warn" data-action="watch" data-job="${esc(j.id)}" style="text-align:left;width:100%;cursor:pointer">
-        <div><div class="t">${esc(j.title)} läuft …</div><div class="d">Antippen für das Protokoll</div></div><span class="go">Ansehen</span></button>`).join('');
+    const busy = busyAttr();
     const items = d.services.map((s) => {
       const open = svcState.open === s.name;
       const running = s.state === 'running';
@@ -457,18 +510,17 @@ views.dienste = {
           <div class="btn-row">
             <button class="btn sm" data-action="restart" data-name="${esc(s.name)}" data-self="${s.self}">Neustart</button>
             <button class="btn sm" data-action="logs" data-name="${esc(s.name)}" data-label="${esc(s.label)}">Alle Logs</button>
-            ${s.update ? `<button class="btn sm warn" data-action="update" data-svc="${esc(s.service)}" data-label="${esc(s.label)}">Update</button>` : ''}
+            ${s.update ? `<button class="btn sm warn" data-action="update" data-svc="${esc(s.service)}" data-label="${esc(s.label)}" ${busy}>Update</button>` : ''}
           </div></div>` : ''}
       </div>`;
     }).join('');
     return `${head(`Stack · ${d.services.length} Container`, 'Dienste')}
       <div class="stack">
         <div class="btn-row">
-          ${nUpd ? `<button class="btn warn" data-action="update-all">${nUpd} Update${nUpd > 1 ? 's' : ''} installieren</button>` : ''}
-          <button class="btn" data-action="check">Nach Updates suchen</button>
+          ${nUpd ? `<button class="btn warn" data-action="update-all" ${busy}>${nUpd} Update${nUpd > 1 ? 's' : ''} installieren</button>` : ''}
+          <button class="btn" data-action="check" ${busy}>Nach Updates suchen</button>
         </div>
         <div class="small dim">${d.updates_checked ? `Zuletzt geprüft ${when(d.updates_checked)}` : 'Noch nicht nach Updates gesucht'} · automatisch jede Nacht</div>
-        ${jobsHtml}
         ${items || '<div class="empty">Keine Container gefunden.</div>'}
         <div class="small dim">Vor Updates von Nextcloud oder MariaDB wird automatisch ein Datenbank-Dump gezogen. Eigene Builds (Caddy) werden hier nicht aktualisiert, das Panel selbst unter System → Code-Stand.</div>
       </div>`;
@@ -494,7 +546,7 @@ actions.toggle = (el) => {
   svcState.open = svcState.open === el.dataset.name ? null : el.dataset.name;
   rerender();
 };
-actions.watch = (el) => watchJob({ id: el.dataset.job, title: 'Vorgang' });
+actions.watch = (el) => watchJob({ id: el.dataset.job, title: el.dataset.title || 'Vorgang' });
 actions.check = (el) => runAction(el, () => api('/api/updates/check', { method: 'POST' }));
 actions['update-all'] = async (el) => {
   if (!(await confirmBox('Updates installieren', 'Alle verfügbaren Updates werden geladen und die betroffenen Dienste neu gestartet. Vorher wird die Nextcloud-Datenbank gesichert.', 'Installieren', 'warn'))) return;
@@ -1037,6 +1089,7 @@ views.system = {
     const h = d.host || {};
     const nas = h.nas || {};
     const apt = d.apt;
+    aptLast = apt;
     const ts = d.tailscale;
     const nasLink = (d.links || []).find((l) => /nas/i.test(l.name));
     const hostErr = h.error ? `<div class="notice error"><div style="min-width:0"><div class="t">Pi per SSH nicht erreichbar</div>
@@ -1059,12 +1112,13 @@ views.system = {
               <div class="notice wrap ${apt && apt.upgradable ? 'warn' : ''}" style="padding:10px 12px">
                 <div style="min-width:0;flex:1 1 200px"><div class="t" style="font-size:13px">${apt ? (apt.upgradable ? `${apt.upgradable} Systemupdate${apt.upgradable === 1 ? '' : 's'}` : 'System ist aktuell') : 'Updatestatus unbekannt'}</div>
                   <div class="d">${apt ? `${apt.security ? `davon ${apt.security} Sicherheitsupdates · ` : ''}Paketlisten ${esc(when(apt.lists_updated))}` : ''}</div>
-                  ${apt && apt.upgradable && (apt.packages || []).length ? `<div class="d mono" style="word-break:break-word">${esc(apt.packages.join(', '))}${apt.upgradable > apt.packages.length ? ' …' : ''}</div>` : ''}
+                  ${apt && apt.upgradable && (apt.packages || []).length ? `<div class="d mono" style="word-break:break-word">${esc(apt.packages.slice(0, APT_PREVIEW).join(', '))}${apt.upgradable > APT_PREVIEW ? ' …' : ''}</div>
+                    <button class="link-btn" data-action="apt-list">Alle ${apt.upgradable} anzeigen</button>` : ''}
                   ${apt && (apt.held || []).length ? `<div class="d">Gesperrt (apt-mark hold), wird nicht aktualisiert: <span class="mono">${esc(apt.held.join(', '))}</span></div>` : ''}</div>
                 <div class="row" style="gap:6px;flex-shrink:0">
                   ${d.apt_job ? `<button class="btn sm" data-action="watch" data-job="${esc(d.apt_job.id)}">${svg(ICON.spin, 14).replace('<svg', '<svg class="spin"')} Läuft …</button>` : `
-                  <button class="btn sm" data-action="apt-check">Suchen</button>
-                  ${apt && apt.upgradable ? '<button class="btn sm warn" data-action="apt-upgrade">Installieren</button>' : ''}`}
+                  <button class="btn sm" data-action="apt-check" ${busyAttr()}>Suchen</button>
+                  ${apt && apt.upgradable ? `<button class="btn sm warn" data-action="apt-upgrade" ${busyAttr()}>Installieren</button>` : ''}`}
                 </div>
               </div>
               ${apt && apt.reboot_required ? `<div class="notice" style="padding:10px 12px">
@@ -1072,7 +1126,7 @@ views.system = {
                   <div class="d">${apt.kernel_installed && apt.kernel_installed !== apt.kernel_running
                     ? `Kernel ${esc(apt.kernel_installed)} ist installiert, läuft aber noch ${esc(apt.kernel_running)}.`
                     : 'Einige Updates werden erst nach einem Neustart aktiv.'}</div></div>
-                <button class="btn sm" data-action="power" data-power="reboot" style="flex-shrink:0">Neu starten</button>
+                <button class="btn sm" data-action="power" data-power="reboot" style="flex-shrink:0" ${busyAttr()}>Neu starten</button>
               </div>` : ''}
             </div>
             <div class="card">
@@ -1081,8 +1135,8 @@ views.system = {
               <a class="btn primary" href="#/terminal">${svg(ICON.terminal, 18)} Terminal öffnen</a>
             </div>
             <div class="btn-row">
-              <button class="btn" data-action="power" data-power="reboot">Pi neu starten</button>
-              <button class="btn danger" data-action="power" data-power="poweroff">Herunterfahren</button>
+              <button class="btn" data-action="power" data-power="reboot" ${busyAttr()}>Pi neu starten</button>
+              <button class="btn danger" data-action="power" data-power="poweroff" ${busyAttr()}>Herunterfahren</button>
             </div>
             <button class="btn" data-action="logout">Vom Panel abmelden</button>
           </div>
@@ -1149,8 +1203,8 @@ function gitCard(g) {
   const buttons = g.job
     ? `<button class="btn sm" data-action="watch" data-job="${esc(g.job.id)}">${svg(ICON.spin, 14).replace('<svg', '<svg class="spin"')} ${esc(g.job.title)} …</button>`
     : `<button class="btn sm" data-action="git-check">Prüfen</button>
-       <button class="btn sm ${g.needs_update ? 'warn' : ''}" data-action="git-update">Alles aktualisieren</button>
-       <button class="btn sm" data-action="git-deploy">Nur Panel neu bauen</button>`;
+       <button class="btn sm ${g.needs_update ? 'warn' : ''}" data-action="git-update" ${busyAttr()}>Alles aktualisieren</button>
+       <button class="btn sm" data-action="git-deploy" ${busyAttr()}>Nur Panel neu bauen</button>`;
   return `<div class="card">
     <div class="card-head"><h2>${title}</h2>${headRight}</div>
     <div class="sub-h">Panel <span class="mono muted">homeserver-panel</span></div>
@@ -1213,7 +1267,7 @@ async function gitJob(el, path, text) {
       waitForRestart(m ? m[1] : null);
     });
   } catch (err) {
-    toast(err.message, 'error');
+    jobError(err);
     el.disabled = false;
   }
 }
@@ -1249,6 +1303,23 @@ async function waitForRestart(target) {
   say('Das Panel meldet sich nicht zurück. Seite neu laden oder im Terminal prüfen: docker compose ps');
 }
 actions['apt-check'] = (el) => runAction(el, () => api('/api/system/apt', { method: 'POST' }));
+/* Systemupdates: in der Karte nur eine Vorschau, die ganze Liste im Fenster */
+const APT_PREVIEW = 6;
+let aptLast = null;
+actions['apt-list'] = () => {
+  const apt = aptLast || {};
+  // Ältere Helper liefern nur Namen (höchstens 40), neuere die ganze Liste mit Versionen
+  const list = (apt.updates || []).length ? apt.updates : (apt.packages || []).map((name) => ({ name }));
+  list.sort((a, b) => (b.security === true) - (a.security === true) || a.name.localeCompare(b.name));
+  const rows = list.map((u) => `<div class="apt-row">
+      <div class="apt-name"><span class="mono">${esc(u.name)}</span>${u.security ? ' <span class="pill warn">Sicherheit</span>' : ''}</div>
+      ${u.to ? `<div class="apt-ver mono">${esc(u.from || '?')} → ${esc(u.to)}</div>` : ''}</div>`).join('');
+  const missing = apt.upgradable > list.length ? `<div class="small muted">… und ${apt.upgradable - list.length} weitere (der Helper auf dem Pi liefert nur die ersten ${list.length}; „Alles aktualisieren“ unter Code-Stand bringt ihn auf den neuen Stand).</div>` : '';
+  const held = (apt.held || []).length ? `<div class="small muted">Gesperrt (apt-mark hold), wird nicht aktualisiert: <span class="mono">${esc(apt.held.join(', '))}</span></div>` : '';
+  openModal(`${apt.upgradable || list.length} Systemupdate${(apt.upgradable || list.length) === 1 ? '' : 's'}`,
+    `<div class="small muted">${apt.security ? `davon ${apt.security} Sicherheitsupdate${apt.security === 1 ? '' : 's'} · ` : ''}Paketlisten ${esc(when(apt.lists_updated))}</div>
+     <div class="apt-list">${rows || '<div class="empty">Keine Pakete.</div>'}</div>${missing}${held}`);
+};
 actions['apt-upgrade'] = async (el) => {
   if (!(await confirmBox('Systemupdates installieren', 'Die Updates werden mit apt full-upgrade installiert (wie von Raspberry Pi empfohlen). Das kann einige Minuten dauern, die Dienste laufen dabei weiter.', 'Installieren', 'warn'))) return;
   runAction(el, () => api('/api/system/apt?upgrade=true', { method: 'POST' }));

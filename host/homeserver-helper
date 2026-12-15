@@ -63,12 +63,22 @@ apt_status() {
   latest=$(ls -1 /lib/modules 2>/dev/null | grep -- "-${suffix}\$" | sort -V | tail -1)
   [[ -n "$latest" && "$latest" != "$running" ]] && reboot=true
 
+  # Vollständige Liste mit Versionen; Zeilen sehen so aus:
+  # libc6/stable-security 2.36-9+deb12u9 arm64 [upgradable from: 2.36-9+deb12u8]
+  updates=$(printf '%s\n' "$list" | head -1000 | awk '$0 != "" {
+      split($1, p, "/"); from = $NF; sub(/\]$/, "", from)
+      printf "%s\t%s\t%s\t%s\n", p[1], p[2], $2, from }' |
+    jq -R -s 'split("\n") | map(select(. != "") | split("\t")
+      | {name: .[0], suite: .[1], to: .[2], from: .[3], security: (.[1] | test("-security"))})')
+
   jq -n --argjson u "${upgradable:-0}" --argjson s "${security:-0}" --argjson c "$checked" \
     --argjson reboot "$reboot" --arg running "$running" --arg latest "${latest:-$running}" \
     --arg packages "$(printf '%s' "$list" | cut -d/ -f1 | head -40 | paste -sd, -)" \
     --arg held "$(printf '%s' "$held_up" | paste -sd, -)" \
+    --argjson updates "${updates:-[]}" \
     '{upgradable: $u, security: $s, lists_updated: $c,
       packages: ($packages | split(",") | map(select(. != ""))),
+      updates: $updates,
       held: ($held | split(",") | map(select(. != ""))),
       reboot_required: $reboot, kernel_running: $running, kernel_installed: $latest}'
 }

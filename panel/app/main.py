@@ -18,7 +18,7 @@ from .hostops import TerminalSession, ensure_key, host
 from .monitor import monitor
 from .pihole import RECOMMENDED, UNFILTERED_GROUP, PiHoleError, pihole
 from .settings import state
-from .util import jobs
+from .util import JobBusy, job_group, jobs
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -49,6 +49,17 @@ app.add_middleware(
     same_site="strict",
     https_only=not settings.INSECURE_COOKIES,
 )
+
+
+@app.middleware("http")
+async def no_stale_shell(request, call_next):
+    """Oberfläche immer beim Server nachfragen lassen (per ETag meist nur eine kurze 304-Antwort).
+    Ohne diese Angabe behalten Browser app.js und style.css nach eigenem Ermessen tagelang,
+    und nach einem Update sieht man weiter die alte Oberfläche."""
+    response = await call_next(request)
+    if not request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-cache")
+    return response
 
 
 # ---------------------------------------------------------------------------
@@ -109,6 +120,12 @@ auth = [Depends(require_auth)]
 
 def job_response(job) -> dict:
     return {"job": job.to_dict()}
+
+
+@app.get("/api/jobs/active", dependencies=auth)
+async def jobs_active():
+    """Laufende Vorgänge (ohne Protokoll), damit jede Seite sie anzeigen und Knöpfe sperren kann."""
+    return [{k: v for k, v in j.to_dict().items() if k != "log"} for j in jobs.active()]
 
 
 @app.get("/api/jobs/{jid}", dependencies=auth)
@@ -611,6 +628,9 @@ class PowerBody(BaseModel):
 async def system_power(body: PowerBody):
     if body.action not in ("reboot", "poweroff") or not body.confirm:
         raise HTTPException(400, "Bitte bestätigen")
+    busy = next((j for j in jobs.active() if job_group(j.kind) == "system"), None)
+    if busy:
+        raise HTTPException(409, f"Es läuft gerade: {busy.title}. Bitte warten, bis es fertig ist.")
     rc, out, err = await host.helper(body.action, timeout=15)
     return {"ok": True, "message": (out or err).strip()}
 
@@ -695,6 +715,12 @@ async def terminal(ws: WebSocket):
 @app.exception_handler(HTTPException)
 async def http_error(request: Request, exc: HTTPException):
     return JSONResponse({"error": exc.detail}, status_code=exc.status_code)
+
+
+@app.exception_handler(JobBusy)
+async def job_busy(request: Request, exc: JobBusy):
+    job = {k: v for k, v in exc.job.to_dict().items() if k != "log"}
+    return JSONResponse({"error": str(exc), "job": job}, status_code=409)
 
 
 app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
