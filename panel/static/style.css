@@ -243,6 +243,9 @@ a.notice:hover { color: var(--text); border-color: #3A4250; }
   width: 80%; height: 80%; background: currentColor;
   -webkit-mask: url(/icons/logo-mask.png) center / contain no-repeat; mask: url(/icons/logo-mask.png) center / contain no-repeat;
 }
+.svc-headrow { display: flex; align-items: center; }
+.svc-headrow > .svc-head { flex: 1; min-width: 0; }
+.svc-headrow > .btn { margin-right: 14px; flex-shrink: 0; }
 .svc-head .name { display: block; font-size: 15px; font-weight: 600; }
 .svc-head .img { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .svc-head .grow { flex: 1; min-width: 0; }

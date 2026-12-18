@@ -206,6 +206,24 @@ async def service_restart(name: str):
     return {"ok": True}
 
 
+@app.post("/api/services/{name}/start", dependencies=auth)
+async def service_start(name: str):
+    rc, msg = await dockerops.power(check_name(name), True)
+    if rc != 0:
+        raise HTTPException(500, msg or "Starten fehlgeschlagen")
+    monitor.updated = 0
+    return {"ok": True}
+
+
+@app.post("/api/services/{name}/stop", dependencies=auth)
+async def service_stop(name: str):
+    rc, msg = await dockerops.power(check_name(name), False)
+    if rc != 0:
+        raise HTTPException(500, msg or "Ausschalten fehlgeschlagen")
+    monitor.updated = 0
+    return {"ok": True}
+
+
 @app.post("/api/services/{svc}/update", dependencies=auth)
 async def service_update(svc: str):
     check_name(svc)

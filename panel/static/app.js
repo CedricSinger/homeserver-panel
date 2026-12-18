@@ -426,7 +426,7 @@ views[''] = {
     const tiles = [
       `<a class="tile" href="#/dienste"><div class="label"><span class="dot ${svcDot}"></span>Dienste</div>
         <div class="value">${d.services.running} / ${d.services.total}</div>
-        <div class="foot ${d.services.updates ? 'warn' : ''}">${d.services.updates ? `${d.services.updates} Update(s) verfügbar` : 'alle aktuell'}</div></a>`,
+        <div class="foot ${d.services.updates ? 'warn' : ''}">${d.services.updates ? `${d.services.updates} Update(s) verfügbar` : 'alle aktuell'}${d.services.off ? ` · ${d.services.off} aus` : ''}</div></a>`,
       `<a class="tile" href="#/backups"><div class="label"><span class="dot ${b.running ? 'warn' : bDot}"></span>Backup</div>
         <div class="value">${b.running ? 'läuft …' : bs ? esc(when(bs.finished).replace(/^heute /, '')) : '–'}</div>
         <div class="foot">${bs ? `+${bytes(bs.data_added_bytes)} · ${duration(bs.duration_s)}` : 'noch keins'}</div></a>`,
@@ -491,15 +491,21 @@ views.dienste = {
     const items = d.services.map((s) => {
       const open = svcState.open === s.name;
       const running = s.state === 'running';
-      const dot = !running ? 'error' : s.health === 'unhealthy' ? 'warn' : s.update ? 'warn' : 'ok';
-      return `<div class="svc">
-        <button class="svc-head" data-action="toggle" data-name="${esc(s.name)}" aria-expanded="${open}">
+      const off = s.on_demand && (s.state === 'exited' || s.state === 'created');
+      const dot = off ? '' : !running ? 'error' : s.health === 'unhealthy' ? 'warn' : s.update ? 'warn' : 'ok';
+      const head = `<button class="svc-head" data-action="toggle" data-name="${esc(s.name)}" aria-expanded="${open}">
           ${serviceBadge(s, dot)}
           <span class="grow"><span class="name">${esc(s.label)}</span><span class="img">${esc(s.image)}</span></span>
           ${s.update ? '<span class="pill warn">Update</span>' : ''}
-          ${!s.updatable && !s.self ? '<span class="pill muted">eigener Build</span>' : ''}
-          <span class="up">${running ? esc(since(s.started_at)) : esc(s.state)}</span>
-        </button>
+          ${!s.updatable && !s.self && !s.on_demand ? '<span class="pill muted">eigener Build</span>' : ''}
+          <span class="up">${running ? esc(since(s.started_at)) : off ? 'aus' : esc(s.state)}</span>
+        </button>`;
+      // Bei-Bedarf-Dienste (Label homeserver.on-demand): An/Aus direkt in der Kopfzeile
+      const power = s.on_demand
+        ? `<button class="btn sm ${off ? 'ghost-ok' : ''}" data-action="power" data-name="${esc(s.name)}" data-label="${esc(s.label)}" data-on="${off}">${off ? 'Einschalten' : 'Ausschalten'}</button>`
+        : '';
+      return `<div class="svc">
+        ${power ? `<div class="svc-headrow">${head}${power}</div>` : head}
         ${open ? `<div class="svc-body">
           <div class="row small muted" style="justify-content:flex-start;gap:16px">
             <span>CPU <span class="mono" style="color:var(--text)">${esc(s.cpu || '–')}</span></span>
@@ -561,6 +567,12 @@ actions.restart = async (el) => {
   const ok = await confirmBox('Neu starten?', self ? 'Das Panel startet sich selbst neu und ist ein paar Sekunden nicht erreichbar.' : 'Der Dienst ist für ein paar Sekunden nicht erreichbar.', 'Neu starten');
   if (!ok) return;
   runAction(el, () => api(`/api/services/${encodeURIComponent(el.dataset.name)}/restart`, { method: 'POST' }), 'Neu gestartet');
+};
+actions.power = async (el) => {
+  const on = el.dataset.on === 'true';
+  if (!on && !(await confirmBox(`${el.dataset.label} ausschalten?`, 'Der Dienst bleibt aus, bis du ihn wieder einschaltest, auch nach einem Neustart des Pi.', 'Ausschalten'))) return;
+  runAction(el, () => api(`/api/services/${encodeURIComponent(el.dataset.name)}/${on ? 'start' : 'stop'}`, { method: 'POST' }),
+    on ? `${el.dataset.label} eingeschaltet` : `${el.dataset.label} ausgeschaltet`);
 };
 actions.logs = async (el) => {
   openModal(`Logs: ${el.dataset.label}`, '<pre class="logbox tall" id="full-log">Lade …</pre>', [

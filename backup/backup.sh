@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =====================================================================
 #  Homeserver-Backup mit restic
-#  - Nextcloud-Datenbank (Dump), Vaultwarden (SQLite-Backup),
+#  - Nextcloud-Datenbank (Dump), Vaultwarden und SQLITE_DBS (SQLite-Backup),
 #    Configs aus ~/docker und optional die Nextcloud-Dateien
 #  - Schreibt eine Statusdatei fürs Panel und meldet Fehler per ntfy
 #  Läuft als root über den systemd-Timer homeserver-backup.timer
@@ -22,6 +22,8 @@ NC_DB_CONTAINER="nextcloud_db"
 NC_DB_NAME="nextcloud"
 NC_DB_USER="nextcloud"
 VW_DIR=""                            # leer = $DOCKER_DIR/vaultwarden
+SQLITE_DBS=()                        # weitere SQLite-Dateien (absolute Pfade), werden konsistent kopiert
+EXTRA_EXCLUDES=()                    # Pfade, die nicht ins Backup sollen
 KEEP_ARGS=(--keep-daily 7 --keep-weekly 4 --keep-monthly 6)
 
 NTFY_URL=""                          # z. B. https://ntfy.sh/dein-geheimes-thema (leer = aus)
@@ -136,6 +138,34 @@ sqlite3 "$VW/db.sqlite3" ".backup '$STAGING/vaultwarden/db.sqlite3'"
 sqlite3 "$STAGING/vaultwarden/db.sqlite3" "PRAGMA integrity_check;" | grep -qx ok
 rsync -a --exclude 'db.sqlite3*' --exclude 'icon_cache' --exclude 'tmp' "$VW/" "$STAGING/vaultwarden/"
 
+# --- 6b. Weitere SQLite-Datenbanken (SQLITE_DBS) ---------------------
+# Eine SQLite-Datei im WAL-Modus ist im laufenden Betrieb nicht konsistent kopierbar,
+# deshalb wie bei Vaultwarden über .backup. Die Originale schließt Schritt 7 aus.
+DB_EXCLUDES=()
+for db in "${SQLITE_DBS[@]}"; do
+  if [[ ! -f "$db" ]]; then
+    log "Hinweis: $db gibt es nicht (Dienst noch nie gelaufen?), übersprungen"
+    continue
+  fi
+  if [[ "$db" == "$DOCKER_DIR"/* ]]; then rel="${db#"$DOCKER_DIR"/}"; else rel="extern/${db#/}"; fi
+  target="$STAGING/sqlite/$rel"
+  STEP="SQLite sichern: $rel"
+  mkdir -p "$(dirname "$target")"
+  sqlite3 "$db" ".backup '$target'"
+  # Läuft der Dienst gerade nicht, legt sqlite3 als root -wal/-shm an. Bleiben sie liegen,
+  # kann der Dienst sie mit seinem eigenen Benutzer nicht mehr öffnen.
+  for f in "$db-wal" "$db-shm"; do
+    if [[ -e "$f" ]]; then chown --reference="$db" "$f"; fi
+  done
+  STEP="SQLite prüfen: $rel"
+  sqlite3 "$target" "PRAGMA integrity_check;" | grep -qx ok
+  log "SQLite $rel: $(du -h "$target" | cut -f1)"
+  DB_EXCLUDES+=(--exclude "$db" --exclude "$db-wal" --exclude "$db-shm")
+done
+for p in "${EXTRA_EXCLUDES[@]}"; do
+  DB_EXCLUDES+=(--exclude "$p")
+done
+
 # --- 7. restic-Backup ------------------------------------------------
 STEP="restic-Backup"
 PATHS=("$STAGING" "$DOCKER_DIR")
@@ -147,6 +177,7 @@ SUMMARY=$(restic backup --host "$RESTIC_HOST" --tag homeserver --json \
   --exclude "$DOCKER_DIR/nextcloud/html" \
   --exclude "$DOCKER_DIR/nextcloud/redis" \
   --exclude "$VW_DIR" \
+  "${DB_EXCLUDES[@]}" \
   "${PATHS[@]}" | jq -c 'select(.message_type=="summary")') || rc=$?
 if (( rc == 3 )); then
   WARNING="Einige Dateien konnten nicht gelesen werden (Snapshot wurde trotzdem erstellt)"

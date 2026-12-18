@@ -30,6 +30,16 @@ def compose_args(*extra: str) -> list[str]:
     return ["docker", "compose", "--project-directory", settings.COMPOSE_DIR, "-p", settings.COMPOSE_PROJECT, *extra]
 
 
+# Dienste mit diesem Label (z. B. `labels: {homeserver.on-demand: "true"}` in der docker-compose.yml) laufen nur
+# bei Bedarf: Das Panel zeigt einen An/Aus-Knopf, und ausgeschaltet lösen sie keinen Alarm aus.
+ON_DEMAND_LABEL = "homeserver.on-demand"
+
+
+def is_off(c: dict) -> bool:
+    """Bei-Bedarf-Dienst, der absichtlich aus ist (nicht abgestürzt: dann wäre er „restarting“)."""
+    return c.get("on_demand", False) and c.get("state") in ("exited", "created")
+
+
 _stats_cache: tuple[float, dict] = (0.0, {})
 _config_cache: tuple[float, dict] = (0.0, {})
 
@@ -80,6 +90,7 @@ async def containers() -> list[dict]:
             "health": health,
             "started_at": st.get("StartedAt"),
             "restart_count": c.get("RestartCount", 0),
+            "on_demand": labels.get(ON_DEMAND_LABEL, "").strip().lower() in ("true", "1", "yes"),
         })
     result.sort(key=lambda x: x["service"])
     return result
@@ -113,6 +124,19 @@ async def logs(name: str, tail: int = 100) -> str:
 
 async def restart(name: str) -> tuple[int, str]:
     rc, out, err = await run_cmd(["docker", "restart", name], timeout=120)
+    return rc, (err or out).strip()
+
+
+async def power(name: str, on: bool) -> tuple[int, str]:
+    """Bei-Bedarf-Dienst ein- oder ausschalten. `docker stop` merkt sich Docker, mit restart: unless-stopped
+    bleibt der Dienst also auch nach einem Neustart des Pi aus."""
+    cont = next((c for c in await containers() if c["name"] == name), None)
+    if cont is None:
+        return 1, f"Container {name} nicht gefunden"
+    if not cont["on_demand"]:
+        return 1, f"{name} ist kein Bei-Bedarf-Dienst (Label {ON_DEMAND_LABEL} fehlt)"
+    args = ["docker", "start", name] if on else ["docker", "stop", "-t", "30", name]
+    rc, out, err = await run_cmd(args, timeout=120)
     return rc, (err or out).strip()
 
 

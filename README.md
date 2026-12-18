@@ -11,7 +11,7 @@ Ein schlankes Web-Panel für einen kleinen Homeserver (z. B. Raspberry Pi) mit D
 ## Funktionen
 
 - **Übersicht:** Ampel für alles, Kacheln für Dienste, Backup, NAS, Pi-hole und Tailscale, Auslastung des Servers, Hinweise und Schnellzugriff
-- **Dienste:** alle Container des Compose-Projekts mit Status, Logs und Neustart. Nächtliche Prüfung auf neue Images, Updates per Knopfdruck. Vor Updates von Nextcloud/MariaDB wird automatisch ein Datenbank-Dump gezogen.
+- **Dienste:** alle Container des Compose-Projekts mit Status, Logs und Neustart, Dienste „bei Bedarf“ mit An/Aus-Knopf. Nächtliche Prüfung auf neue Images, Updates per Knopfdruck. Vor Updates von Nextcloud/MariaDB wird automatisch ein Datenbank-Dump gezogen.
 - **Backups:** Status des restic-Backups, Verlauf der letzten 14 Tage, Snapshots, Backup jetzt starten, Protokoll, Anleitung zum Wiederherstellen und optional der Status einer Kopie auf einem Windows-PC
 - **Pi-hole (v6):** Statistik, Geräte aus dem Tailnet und dem Heimnetz (z. B. Fire TV) mit Gruppenzuordnung, Gruppen mit eigener Auswahl an Blocklisten und eigenen erlaubten/blockierten Domains, abonnierte Listen mit Änderungen seit dem letzten Update, empfohlene Listen mit einem Klick, zuletzt blockierte Domains mit „Erlauben“, Filter kurz pausieren
 - **System:** Temperatur, Stromversorgung, Betriebssystem-Updates (apt full-upgrade, mit Liste der ausstehenden Pakete und Hinweis, wenn ein Neustart nötig ist), NAS-Speicher, Tailscale-Geräte, Neustart/Herunterfahren
@@ -47,7 +47,7 @@ Das Panel kann Container steuern und per SSH Befehle auf dem Host ausführen. **
 - `jq`, `sqlite3`, `rsync`, `restic` auf dem Host (für Helper und Backup)
 - optional: Pi-hole v6 im selben Compose-Projekt, Tailscale, eine per CIFS/NFS eingebundene Netzwerkfreigabe für die Backups
 
-Das Backup-Skript ist auf einen Stack mit **Nextcloud (MariaDB)** und **Vaultwarden** zugeschnitten. Für andere Dienste musst du die Schritte 4 bis 6 in `backup/backup.sh` anpassen.
+Das Backup-Skript ist auf einen Stack mit **Nextcloud (MariaDB)** und **Vaultwarden** zugeschnitten. Für andere Dienste musst du die Schritte 4 bis 6 in `backup/backup.sh` anpassen. Weitere SQLite-Datenbanken (auch im WAL-Modus) sichert das Skript konsistent, wenn du sie in `/etc/homeserver/backup.conf` unter `SQLITE_DBS` einträgst. Was nicht ins Backup soll, gehört nach `EXTRA_EXCLUDES` (siehe `backup/backup.conf.example`).
 
 ## Installation
 
@@ -130,6 +130,17 @@ Wird beim ersten Start angelegt und regelmäßig neu eingelesen:
   "update_check_hour": 4
 }
 ```
+
+### Dienste bei Bedarf
+
+Dienste, die nur ab und zu laufen sollen, bekommen in der `docker-compose.yml` ein Label:
+
+```yaml
+    labels:
+      homeserver.on-demand: "true"
+```
+
+Sie haben dann unter Dienste einen Knopf zum Ein- und Ausschalten (`docker start`/`docker stop`). Solange sie aus sind, gibt es keinen Alarm und keine ntfy-Nachricht. Mit `restart: unless-stopped` bleiben sie auch nach einem Neustart des Pi aus. Ändert sich ihre Definition im Konfig-Repo, startet „Alles aktualisieren“ sie wie jeden anderen Dienst neu.
 
 ## Pi-hole nur für bestimmte Geräte
 

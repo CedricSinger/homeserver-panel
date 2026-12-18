@@ -126,6 +126,7 @@ class Monitor:
         updates = state.get("updates", {})
 
         services_running = sum(1 for c in conts if c["state"] == "running")
+        services_off = sum(1 for c in conts if dockerops.is_off(c))
         couch = next((c for c in conts if c["service"] == "couchdb"), None)
 
         tailscale = None
@@ -143,6 +144,8 @@ class Monitor:
         alerts = []
         a = cfg.get("alerts", {})
         for c in conts:
+            if dockerops.is_off(c):
+                continue
             if c["state"] != "running":
                 alerts.append({"key": f"down:{c['service']}", "level": "error", "title": f"{self.svc_name(cfg, c['service'])} läuft nicht", "detail": f"Zustand: {c['state']}", "view": "dienste"})
             elif c["health"] == "unhealthy":
@@ -212,7 +215,7 @@ class Monitor:
             "time": time.time(),
             "health": worst,
             "alerts": alerts,
-            "services": {"running": services_running, "total": len(conts), "updates": n_upd},
+            "services": {"running": services_running, "total": len(conts) - services_off, "off": services_off, "updates": n_upd},
             "containers": conts,
             "host": {**(hst or {}), "cpu": cpu_percent(), "mem": mem(), "disk": disk(), "error": host_err},
             "apt": apt,

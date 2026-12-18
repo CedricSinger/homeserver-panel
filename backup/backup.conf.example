@@ -4,3 +4,8 @@ DOCKER_DIR="/home/DEINBENUTZER/docker"
 NAS_MOUNT="/mnt/nas"
 # NTFY_URL="https://ntfy.sh/dein-geheimes-thema"
 # INCLUDE_NEXTCLOUD_DATA=0
+# Weitere SQLite-Datenbanken, die konsistent gesichert werden sollen (absolute Pfade).
+# Fehlt eine Datei, steht nur ein Hinweis im Log.
+# SQLITE_DBS=("/home/DEINBENUTZER/docker/meindienst/data/app.db")
+# Pfade, die nicht ins Backup sollen (z. B. Zwischenablagen, Caches)
+# EXTRA_EXCLUDES=("/home/DEINBENUTZER/docker/meindienst/data/cache")
